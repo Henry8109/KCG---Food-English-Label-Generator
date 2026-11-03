@@ -2,6 +2,10 @@
 
 在本机浏览器中制作、编辑和打印食品英文标签，支持 Windows 和 macOS。
 
+**免安装版直接下载：** [Windows](https://github.com/Henry8109/-/releases/latest/download/KCG-Windows-x64.zip) · [Mac（Apple 芯片）](https://github.com/Henry8109/-/releases/latest/download/KCG-Mac-AppleSilicon.zip) · [Mac（Intel 芯片）](https://github.com/Henry8109/-/releases/latest/download/KCG-Mac-Intel.zip)
+
+登录 GitHub 后点击对应链接，完整解压并双击应用即可打开浏览器，不需要安装 Python。
+
 - 单食品标签、组合食品标签和多张独立 Nutrition Facts。
 - 100×100 mm、80×80 mm 及自定义尺寸；文字格式编辑和实时预览。
 - 双语 Excel 模板、批量导入与导出、中国每 100g 营养数据换算。
