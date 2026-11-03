@@ -1,0 +1,10 @@
+@font-face{font-family:ChineseLabel;src:url('/assets/NotoSansSC.ttf');font-weight:400;font-style:normal}
+@font-face{font-family:ChineseLabel;src:url('/assets/NotoSansSC-Bold.ttf');font-weight:700;font-style:normal}
+@font-face{font-family:LabelSans;src:url('/assets/LiberationSans-Regular.ttf');font-weight:400;font-style:normal}
+@font-face{font-family:LabelSans;src:url('/assets/LiberationSans-Bold.ttf');font-weight:700;font-style:normal}
+@font-face{font-family:LabelSerif;src:url('/assets/LiberationSerif-Regular.ttf');font-weight:400;font-style:normal}
+@font-face{font-family:LabelSerif;src:url('/assets/LiberationSerif-Bold.ttf');font-weight:700;font-style:normal}
+@font-face{font-family:LabelMono;src:url('/assets/LiberationMono-Regular.ttf');font-weight:400;font-style:normal}
+@font-face{font-family:LabelMono;src:url('/assets/LiberationMono-Bold.ttf');font-weight:700;font-style:normal}
+@font-face{font-family:LabelNarrow;src:url('/assets/LiberationSansNarrow-Regular.ttf');font-weight:400;font-display:swap}
+@font-face{font-family:LabelNarrow;src:url('/assets/LiberationSansNarrow-Bold.ttf');font-weight:700;font-display:swap}

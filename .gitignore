@@ -1,0 +1,27 @@
+# Only publish application source, bundled assets and documentation.
+# Product records and local working files stay on this computer.
+*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/使用说明.md
+!/启动软件.command
+!/启动软件-Windows.bat
+!/程序/
+/程序/*
+!/程序/*.py
+!/程序/*.js
+!/程序/*.cjs
+!/程序/*.html
+!/程序/*.css
+!/程序/README.md
+!/程序/requirements*.txt
+!/程序/start-mac.command
+!/程序/start-windows.bat
+!/程序/assets/
+/程序/assets/*
+!/程序/assets/*.ttf
+!/程序/assets/*.png
+!/程序/assets/*.css
+!/程序/assets/*LICENSE*.txt
+!/程序/assets/OFL*.txt

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>KCG食品英文标签生成器</title>
+  <link rel="icon" type="image/png" href="assets/kcg-logo.png">
+  <link rel="apple-touch-icon" href="assets/kcg-logo.png">
+  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="assets/fonts.css"><link rel="stylesheet" href="placement.css">
+</head>
+<body data-view="edit">
+<header><div class="brand"><img class="brand-mark" src="assets/kcg-logo.png" alt="KCG" width="42" height="42"><div><h1>KCG食品英文标签生成器</h1><small>资料统一保存在桌面专属文件夹</small></div></div><div class="workspace-status" aria-label="本地资料与备份状态"><div class="workspace-indicators"><span id="workspace-usage" title="统计软件专属文件夹的实际硬盘占用">硬盘占用：统计中…</span><span id="workspace-backup">自动备份：检查中…</span><span id="workspace-draft" role="status" aria-live="polite">草稿：读取中…</span></div><div class="workspace-actions"><button id="backup-now">立即备份</button><button id="restore-backup">恢复备份</button><button id="open-workspace">打开软件文件夹</button></div></div></header>
+<div class="toolbar">
+  <div class="toolbar-group"><button id="download-template" type="button">下载导入模板</button><label class="button primary" for="file">导入 Excel / CSV</label><input id="file" type="file" accept=".xlsx,.csv" hidden><button id="add">新增产品</button></div>
+  <div class="toolbar-group toolbar-export"><span id="count"></span><button id="save">下载编辑后的 Excel</button></div>
+</div>
+<main>
+  <aside class="library" id="library-pane"><details id="library-panel" open>
+    <summary class="library-heading"><strong>产品列表</strong><span class="library-hint">选择要编辑的产品</span></summary>
+    <div class="library-content">
+      <textarea id="search" rows="3" placeholder="搜索 SKU 或品名&#10;可粘贴 Excel 多行，按粘贴顺序显示" aria-label="搜索产品" aria-describedby="search-results" spellcheck="false"></textarea>
+      <button id="search-clear" class="quiet" hidden>清空搜索</button><p id="search-results" class="muted" role="status" aria-live="polite"></p>
+      <div class="selection-controls"><label class="select-visible"><input type="checkbox" id="select-visible">全选当前结果</label><button id="clear-selected" disabled>取消勾选</button><p id="selection-status" class="muted" role="status" aria-live="polite">已勾选 0 款</p></div>
+      <div id="products"></div>
+      <div class="product-actions"><button id="export-selected" disabled>导出勾选 PDF</button><button id="delete-selected" disabled>删除勾选</button><button id="delete-product">删除当前产品</button><button id="trash-products">回收站</button></div>
+    </div>
+  </details></aside>
+  <nav class="view-tabs" aria-label="工作区切换"><button id="view-edit" aria-pressed="true">编辑资料</button><button id="view-preview" aria-pressed="false">标签预览</button></nav>
+  <section class="editor" id="editor-pane" aria-label="编辑标签资料">
+    <div class="editor-heading">
+      <div class="panel-title"><strong>编辑标签资料</strong><span id="sku"></span></div>
+      <p class="muted">修改后实时预览，完成后保存产品。支持单食品及组合食品标签。</p>
+      <div class="floating-actions"><button id="save-product" class="primary">保存产品</button><button id="format-toggle" aria-expanded="false" aria-controls="text-format-panel"><span>文字格式</span> <span class="format-toggle-state" id="format-toggle-state">展开</span> <span class="format-toggle-arrow" aria-hidden="true"></span></button></div>
+      <div id="save-notice" role="status" aria-live="polite" hidden></div>
+    </div>
+      <section class="text-designer" id="text-format-panel" aria-label="文字格式">
+        <div class="format-title"><strong>文字格式</strong><button id="format-close" aria-label="关闭文字格式">收起</button></div>
+        <p class="muted" id="text-format-note">点击预览中的文字即可编辑。空间不足时自动缩小，标题净含量与品名共用格式。</p>
+        <label>编辑对象<select id="style-target" aria-label="文字格式编辑对象"></select></label>
+        <div class="grid"><label>字体<select id="text-font" aria-label="文字字体"><option id="text-font-default" value="">自动 / 默认</option><option value="sans">Arial / Helvetica</option><option value="narrow">Liberation Sans Narrow / 窄体</option><option value="serif">Times / 衬线字体</option><option value="mono">Courier / 等宽字体</option><option value="chinese">思源黑体</option></select></label><label>字号（pt）<input id="text-size" aria-label="文字字号" type="number" min="1" max="72" step="0.1" placeholder="自动 / 默认"></label></div>
+        <div class="grid"><label>加粗<select id="text-bold" aria-label="文字加粗"><option value="">默认</option><option value="yes">加粗</option><option value="no">常规</option></select></label><label>行数<select id="text-mode" aria-label="文字行数"><option value="multi">多行 · 自动换行</option><option value="single">单行文字</option></select></label></div>
+        <button id="text-reset">恢复此项默认格式</button><p id="text-feedback" class="muted"></p>
+      </section>
+    <div class="editor-body">
+      <div id="form"></div>
+    </div>
+  </section>
+  <section class="preview" id="preview-pane" aria-label="标签预览">
+    <div class="preview-top"><div><strong>标签预览</strong><p>点击文字编辑 · 滚轮缩放预览</p></div><span id="label-dimensions">100 × 100 mm</span></div>
+    <div class="preview-tools">
+      <details class="size-tools" id="size-settings"><summary><strong>尺寸设置</strong><span>100 / 80 / 自定义</span></summary><div class="tool-body">
+        <label for="label-preset">标签尺寸</label><select id="label-preset" aria-label="标签尺寸"><option value="100">100 × 100 mm</option><option value="80">80 × 80 mm</option><option value="custom">自定义尺寸</option></select>
+        <div class="grid"><label>宽度（mm）<input id="label-width" aria-label="标签宽度" type="number" min="20" max="300" step="0.1"></label><label>高度（mm）<input id="label-height" aria-label="标签高度" type="number" min="20" max="300" step="0.1"></label></div>
+        <button id="apply-size">应用尺寸</button><p class="muted">支持 20–300 mm；保持标签比例，PDF 按实际尺寸导出。</p>
+      </div></details>
+      <details class="prop-tools" id="prop-settings"><summary><strong id="prop-title">Prop 65 图片</strong><span id="prop-size"></span></summary><div class="tool-body">
+        <p id="prop-help">拖动图片调整位置；拖动右下角方块等比例缩放。绿色操作框不会打印。</p>
+        <div id="prop-manual-controls"><label for="prop-width">图片宽度</label><input id="prop-width" type="range" min="10" max="100" step="0.1" aria-label="Prop65 宽度滑杆">
+        <div class="prop-bottom"><span id="prop-coordinates"></span><button id="prop-reset">恢复默认位置与大小</button></div></div>
+      </div></details>
+    </div>
+    <div class="canvas-heading"><div class="zoom-actions"><button id="preview-fit" title="恢复完整显示标签">适应窗口</button><button id="preview-pan" aria-pressed="false" title="按住拖动画布；单击文字仍可编辑">移动画布</button></div><nav id="preview-pages" class="preview-pages" aria-label="标签预览页码" title="切换页面保留缩放与位置" hidden><button id="preview-previous" aria-label="预览上一页">上一页</button><span id="preview-page-count" role="status" aria-live="polite"></span><button id="preview-next" aria-label="预览下一页">下一页</button></nav><span id="preview-scale"></span></div>
+    <div class="stage"><div id="label"></div></div>
+    <div class="preview-bottom"><div id="messages" role="status" aria-live="polite"></div><div class="actions"><button class="primary" id="pdf">导出当前 PDF</button><button id="batch">批量 PDF</button><button id="print">打印当前标签</button></div><details id="export-location" class="export-location" hidden open><summary id="export-caption">文件已保存</summary><div role="status" aria-live="polite"><strong id="export-filename"></strong><p>文件位置：<span id="export-path"></span></p></div><div class="actions"><button id="open-export-file">打开文件</button><button id="reveal-export-file">打开所在文件夹</button></div><p id="export-open-status" role="status" aria-live="polite"></p></details><p class="muted print-note">打印请选择实际大小 / 100%；屏幕缩放不影响 PDF 尺寸。</p></div>
+  </section>
+  <div class="panel-divider" id="library-divider" role="separator" aria-label="调整产品列表宽度" aria-orientation="vertical" aria-controls="library-pane editor-pane" tabindex="0" title="拖动调整宽度；双击恢复默认布局"></div>
+  <div class="panel-divider" id="editor-divider" role="separator" aria-label="调整编辑区与预览宽度" aria-orientation="vertical" aria-controls="editor-pane preview-pane" tabindex="0" title="拖动调整宽度；双击恢复默认布局"></div>
+</main>
+<footer><span>营养数值按每份填写 · %DV 支持自动计算</span><span>KCG食品标签工作台</span></footer>
+<script src="app.js"></script>
+</body></html>
