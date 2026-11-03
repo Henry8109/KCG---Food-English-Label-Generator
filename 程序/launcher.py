@@ -140,6 +140,11 @@ def start_service():
     environment['FOOD_LABEL_WORKSPACE_DIR'] = str(WORKSPACE_ROOT)
     environment['FOOD_LABEL_DATA_DIR'] = str(DATA_DIR)
     environment['PYTHONUNBUFFERED'] = '1'
+    frozen = getattr(sys, 'frozen', False)
+    if frozen:
+        environment['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+    command = ([sys.executable, '--serve'] if frozen else
+               [sys.executable, str(SOURCE_DIR / 'app.py')])
     options = {'start_new_session': True} if os.name != 'nt' else {
         'creationflags': subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
     }
@@ -147,7 +152,7 @@ def start_service():
         log.write(('\n=== ' + datetime.now().astimezone().isoformat()
                    + ' 启动 ' + SOFTWARE + ' ===\n').encode('utf-8'))
         child = subprocess.Popen(
-            [sys.executable, str(SOURCE_DIR / 'app.py'), '--port', str(PORT), '--no-browser'],
+            command + ['--port', str(PORT), '--no-browser'],
             cwd=SOURCE_DIR, env=environment, stdin=subprocess.DEVNULL,
             stdout=log, stderr=log, close_fds=True, **options,
         )

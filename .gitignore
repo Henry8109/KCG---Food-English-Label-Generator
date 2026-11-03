@@ -25,3 +25,12 @@
 !/程序/assets/*.css
 !/程序/assets/*LICENSE*.txt
 !/程序/assets/OFL*.txt
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/desktop.yml
+!/打包工具/
+/打包工具/*
+!/打包工具/*.py
+!/打包工具/*.txt

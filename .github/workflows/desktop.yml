@@ -1,0 +1,54 @@
+name: Build downloadable desktop apps
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['程序/**', '打包工具/**', '.github/workflows/desktop.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: python -m pip install -r 程序/requirements-dev.txt "pyinstaller>=6.11,<7" pillow
+      - name: Build application
+        run: python 打包工具/build.py
+      - name: Verify packaged application
+        run: python 打包工具/smoke_test.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: 构建输出/release/*.zip
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish downloadable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: v0.1.${{ github.run_number }}
+          TARGET_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --target "$TARGET_SHA" --title "KCG食品英文标签生成器 · $RELEASE_TAG" --notes "下载对应电脑的 ZIP，完整解压后双击打开，无需配置 Python。Apple 芯片 Mac 请选择 AppleSilicon，Intel Mac 请选择 Intel；Windows 请选择 Windows-x64。资料仍保存在桌面专属文件夹。Mac 首次运行可能需要在系统设置的隐私与安全性中允许打开。"
+          gh release upload "$RELEASE_TAG" packages/*.zip --clobber
