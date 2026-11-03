@@ -11,6 +11,8 @@ def main():
     # Windowed executables have no console; keep errors in the dedicated folder.
     for name in ('stdout','stderr'):
         if getattr(sys,name) is None:setattr(sys,name,(logs/'桌面启动.log').open('a',encoding='utf-8',buffering=1))
+        elif hasattr(getattr(sys,name),'reconfigure'):
+            getattr(sys,name).reconfigure(encoding='utf-8',errors='backslashreplace',line_buffering=True)
     if '--serve' in sys.argv:
         sys.argv.remove('--serve')
         from app import main as serve
