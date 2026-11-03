@@ -1,6 +1,7 @@
 """Exercise the frozen program and its PDF/fonts in a disposable workspace."""
 import json
 import os
+import signal
 from pathlib import Path
 import socket
 import subprocess
@@ -39,3 +40,20 @@ with tempfile.TemporaryDirectory() as workspace:
         print('Frozen application: homepage, isolated storage, embedded fonts and 100mm PDF passed.')
     finally:
         process.terminate();process.wait(timeout=20)
+    # Also test the actual double-click launcher on a clean build runner.
+    # Leave an existing user's port/service alone during local validation.
+    with socket.socket() as probe:
+        occupied=probe.connect_ex(('127.0.0.1',8765))==0
+    if not occupied:
+        worker=None
+        try:
+            launched=subprocess.run([str(binary),'--no-browser'],env=env,timeout=45)
+            assert launched.returncode==0, 'Desktop launcher failed'
+            status=json.load(opener.open('http://127.0.0.1:8765/api/status',timeout=3))
+            assert status['workspaceRoot']==str(Path(workspace).resolve())
+            worker=status['pid']
+            print('Double-click launcher and detached background service passed.')
+        finally:
+            if worker:
+                os.kill(worker,signal.SIGTERM)
+                time.sleep(.5)

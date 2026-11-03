@@ -6,6 +6,10 @@ on:
     paths: ['程序/**', '打包工具/**', '.github/workflows/desktop.yml']
 permissions:
   contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+  PIP_PROGRESS_BAR: 'off'
 jobs:
   build:
     strategy:
