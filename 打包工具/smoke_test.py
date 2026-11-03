@@ -47,13 +47,21 @@ with tempfile.TemporaryDirectory() as workspace:
     if not occupied:
         worker=None
         try:
-            launched=subprocess.run([str(binary),'--no-browser'],env=env,timeout=45)
+            launched=subprocess.run([str(binary),'--no-browser'],env=env,timeout=60)
+            if launched.returncode:
+                for log in (Path(workspace)/'运行记录').glob('*.log'):
+                    print(log.name,log.read_text(encoding='utf-8',errors='replace')[-5000:])
             assert launched.returncode==0, 'Desktop launcher failed'
             status=json.load(opener.open('http://127.0.0.1:8765/api/status',timeout=3))
             assert status['workspaceRoot']==str(Path(workspace).resolve())
             worker=status['pid']
             print('Double-click launcher and detached background service passed.')
         finally:
+            if worker is None:
+                try:
+                    status=json.load(opener.open('http://127.0.0.1:8765/api/status',timeout=2))
+                    if status['workspaceRoot']==str(Path(workspace).resolve()):worker=status['pid']
+                except OSError:pass
             if worker:
                 os.kill(worker,signal.SIGTERM)
                 time.sleep(.5)

@@ -157,7 +157,8 @@ def start_service():
             stdout=log, stderr=log, close_fds=True, **options,
         )
     write_state(child.pid, 'starting')
-    deadline = time.monotonic() + 6
+    # Cold-starting a bundled Windows executable can involve antivirus scanning.
+    deadline = time.monotonic() + (40 if frozen else 6)
     while time.monotonic() < deadline:
         status = service_status()
         if same_workspace(status) and same_data_dir(status) and status.get('pid') == child.pid:
