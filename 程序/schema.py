@@ -32,16 +32,17 @@ EDITOR_CHOICES = {
     **{key:[['','自动 / 默认'],['YES','显示'],['NO','隐藏']]
        for key in ('ChineseNameEnabled','AllergenEnabled','Prop65','IsDemo')},
     'LabelMode':[['single','单食品 · 一张营养表'],['combo','组合食品 · 多张营养表']],
-    'ComboPrintMode':[['panels','原版 · 同页多张营养表'],['readable','清晰打印 · 同页独立营养表']],
+    'SinglePrintMode':[['standard','标准竖版 · 方形贴纸'],['tabular','FDA 横版 · 矮宽贴纸'],['dual_column','FDA 双列 · 每份+整包']],
+    'ComboPrintMode':[['panels','原版 · 同页多张营养表'],['readable','清晰打印 · 同页独立营养表'],['aggregate','北美多列 · 合并营养表']],
     'ComboColumns':[['auto','自动适配'],['1','每行 1 张'],['2','每行 2 张'],['3','每行 3 张'],['4','每行 4 张']],
-    'ChinaNutritionEnabled':[['NO','关闭 · 直接填写英文营养数据'],['YES','开启 · 中国每100g自动换算']],
-    'ChinaServingBasis':[['package','整包 · 按净含量换算'],['serving','每份 · 按每份大小的克数换算']],
+    'ChinaNutritionEnabled':[['NO','关闭 · 直接填写英文营养数据'],['YES','开启 · 中国每100g/100mL自动换算']],
+    'ChinaServingBasis':[['package','整包 · 按净含量换算'],['serving','每份 · 按每份大小的克数/毫升数换算']],
 }
 EXTRA = ['Prop65','Prop65Text','AllergenEnabled','Contains','MayContain','AllergenCustomText','IsDemo','DataNote']
 OVERRIDES = [key+'_DV' for key,_,_,dv in NUTRIENTS if dv]
 PLACEMENT_DEFAULTS = {'Prop65X_mm':6.0,'Prop65Y_mm':70.0,'Prop65Width_mm':40.0}
 PROP65_ASPECT = 1266 / 1988  # Preserve the supplied image's proportions.
-DESIGN_FIELDS = ['LabelWidth_mm','LabelHeight_mm','TextStyles','ComboColumns','ComboPrintMode']
+DESIGN_FIELDS = ['LabelWidth_mm','LabelHeight_mm','TextStyles','SinglePrintMode','ComboColumns','ComboPrintMode']
 MODE_PLACEMENT_FIELDS = ['SingleProp65Placement','ComboProp65Placement']
 COMBO_FIELDS = ['LabelMode','Components'] + MODE_PLACEMENT_FIELDS
 STYLE_KEYS = INFO + [n[0] for n in NUTRIENTS] + OVERRIDES + ['Contains','MayContain','AllergenCustomText','NutritionTitle','DailyValueHeader','NutritionFootnote','ComponentName','ComponentChineseName']
@@ -87,21 +88,21 @@ def normalize_text_styles(value):
         return json.dumps(styles,ensure_ascii=False,separators=(',',':'))
     except (ValueError,TypeError): raise InputError('文字样式无效，请使用字体、1–72 pt 字号、加粗及单行/多行设置')
 
-COMPONENT_FIELDS = ['id','ComponentName','ComponentChineseName','Ingredients','NetWeight',
+COMPONENT_FIELDS = ['id','ComponentName','ComponentChineseName','Ingredients','Contains','MayContain','NetWeight',
                     'ServingsPerContainer','ServingSize'] + [n[0] for n in NUTRIENTS] + OVERRIDES + CHINA_FIELDS + ['TextStyles']
-MAX_COMPONENTS = 8
-MAX_COMPONENT_JSON = 250000
+MAX_COMPONENTS = 16
+MAX_COMPONENT_JSON = 500000
 
 def normalize_components(raw, parent=None):
     """Normalize each inner pack independently; preserve future component fields."""
-    from nutrition_conversion import convert_nutrition, grams
+    from nutrition_conversion import convert_nutrition, amount_and_unit
     try:
-        if isinstance(raw,str) and len(raw)>MAX_COMPONENT_JSON:raise InputError('料包资料过长，最多250000字符')
+        if isinstance(raw,str) and len(raw)>MAX_COMPONENT_JSON:raise InputError('料包资料过长，最多500000字符')
         components=json.loads(raw or '[]') if isinstance(raw,str) else raw
         if not isinstance(components,list) or not 1<=len(components)<=MAX_COMPONENTS:
-            raise InputError('组合产品需要1–8个料包')
+            raise InputError('组合产品需要1–16个料包')
         if len(json.dumps(components,ensure_ascii=False,allow_nan=False))>MAX_COMPONENT_JSON:
-            raise InputError('料包资料过长，最多250000字符')
+            raise InputError('料包资料过长，最多500000字符')
     except (ValueError,TypeError) as error:
         if isinstance(error,InputError):raise
         raise InputError('料包资料必须是有效的JSON数组') from error
@@ -119,10 +120,10 @@ def normalize_components(raw, parent=None):
             if d['id'] in ids:raise InputError('料包编号重复：'+d['id'])
             ids.add(d['id'])
             if d['ComponentName']=='':raise InputError('缺少料包英文名称')
-            amount=grams(d['NetWeight'],'NetWeight')
-            d['NetWeight']=fmt(float(amount))+'g'
+            amount,unit=amount_and_unit(d['NetWeight'],'NetWeight')
+            d['NetWeight']=fmt(float(amount))+unit
             if d['ServingSize']=='':d['ServingSize']=d['NetWeight']
-            elif re.fullmatch(r'\d+(?:\.\d+)?',str(d['ServingSize'])):d['ServingSize']=fmt(float(d['ServingSize']))+'g'
+            elif re.fullmatch(r'\d+(?:\.\d+)?',str(d['ServingSize'])):d['ServingSize']=fmt(float(d['ServingSize']))+unit
             if d['ServingsPerContainer']=='':d['ServingsPerContainer']='1'
             if number(d['ServingsPerContainer'],'ServingsPerContainer')<=0:raise InputError('每包装份数必须大于0')
             d.update(convert_nutrition(d)['updates'])
@@ -147,10 +148,12 @@ def normalize(row):
         if isinstance(d[k],str): d[k] = d[k].strip()
     d['LabelMode']=d['LabelMode'] or 'single'
     if d['LabelMode'] not in ('single','combo'):raise InputError('标签模式请选择single单品或combo组合产品')
+    if d['SinglePrintMode']=='':d['SinglePrintMode']='standard'
+    if d['SinglePrintMode'] not in ('standard','tabular','dual_column'):raise InputError('单品打印版式请选择standard标准竖版、tabular横版或dual_column双列')
     d['ComboColumns']=str(d['ComboColumns'] or 'auto')
     if d['ComboColumns'] not in ('auto','1','2','3','4'):raise InputError('营养表每行列数请选择auto、1、2、3或4')
     if d['ComboPrintMode']=='':d['ComboPrintMode']='panels'
-    if d['ComboPrintMode'] not in ('panels','readable'):raise InputError('组合打印版式请选择panels原版或readable清晰打印')
+    if d['ComboPrintMode'] not in ('panels','readable','aggregate'):raise InputError('组合打印版式请选择panels原版、readable清晰打印或aggregate北美多列')
     for key in MODE_PLACEMENT_FIELDS:
         if d[key]=='':continue
         try:
@@ -205,12 +208,40 @@ def normalize(row):
         else:fallback=default*scale+offset
         d[k] = fallback if d[k] == '' else number(d[k],k)
     x,y,w=(d[k] for k in PLACEMENT_DEFAULTS)
-    # Readable combo labels redraw the warning as vector content; stored image coordinates
-    # are retained for switching back to panels, but do not govern readable layout.
-    if d['Prop65'] == 'YES' and not (d['LabelMode']=='combo' and d['ComboPrintMode']=='readable'):
+    # Readable/aggregate combo labels and tabular/dual_column single labels redraw the warning as
+    # vector content; stored image coordinates are retained for switching back, but do not govern vector layouts.
+    if d['Prop65'] == 'YES' and not (
+        (d['LabelMode']=='combo' and d['ComboPrintMode'] in ('readable','aggregate'))
+        or (d['LabelMode']=='single' and d['SinglePrintMode'] in ('tabular','dual_column'))
+    ):
         if not 2 <= w <= d['LabelWidth_mm']: raise InputError('Prop65 图片宽度必须至少 2 mm，且不能超过标签宽度')
         if x+w > d['LabelWidth_mm']+.0001 or y+w*PROP65_ASPECT > d['LabelHeight_mm']+.0001:
             raise InputError('Prop65 图片超出标签边界，请调整位置或缩小宽度')
+    d['RecordStatus'] = 'confirmed'
+    return d
+
+def normalize_draft(row):
+    """Normalize a partial/in-progress product draft. Only SKU is required; blank nutrients stay ''."""
+    if not isinstance(row,dict): raise InputError('产品数据必须为字段对象')
+    d = {k: '' if row.get(k) is None else row.get(k) for k in FIELDS}
+    for k,v in row.items():
+        if k not in d and not str(k).startswith('_saved'):
+            d[k] = '' if v is None else v
+    for k,v in list(d.items()):
+        if isinstance(v,str): d[k] = v.strip()
+    if not str(d.get('SKU') or '').strip():
+        raise InputError('保存草稿至少需要填写 SKU')
+    d['SKU'] = str(d['SKU']).strip()
+    d['LabelMode'] = d.get('LabelMode') or 'single'
+    if d.get('SinglePrintMode') not in ('', None):
+        d['SinglePrintMode'] = str(d['SinglePrintMode']).strip()
+    if d['LabelMode'] == 'single':
+        from nutrition_conversion import convert_nutrition
+        try:
+            d.update(convert_nutrition(d)['updates'])
+        except InputError:
+            pass
+    d['RecordStatus'] = 'draft'
     return d
 
 def round_nutrient(value,key):

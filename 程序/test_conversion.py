@@ -41,8 +41,31 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(convert_nutrition(manual)['updates'],{})
         self.assertEqual(normalize(manual)['Calories'],222)
 
+    def test_ml_and_chinese_milliliter_conversion(self):
+        # Package basis with mL
+        r=normalize(dict(self.row(),NetWeight='250mL',ChinaServingBasis='package',
+                         ChinaEnergy_kJ_100g=200,ChinaTotalCarbohydrate_g_100g=10,ChinaSodium_mg_100g=40))
+        self.assertEqual(r['ServingSize'],'250mL')
+        self.assertEqual(r['ServingsPerContainer'],'1')
+        self.assertEqual(r['Calories'],120)
+        self.assertEqual(r['TotalCarbohydrate_g'],25)
+        self.assertEqual(r['Sodium_mg'],100)
+        # Package basis with Chinese 毫升
+        r_cn=normalize(dict(self.row(),NetWeight='200毫升',ChinaServingBasis='package',
+                            ChinaEnergy_kJ_100g=418.4,ChinaTotalFat_g_100g=5))
+        self.assertEqual(r_cn['ServingSize'],'200mL')
+        self.assertEqual(r_cn['Calories'],200)
+        self.assertEqual(r_cn['TotalFat_g'],10)
+        # Serving basis with parenthetical mL
+        r_srv=normalize(dict(self.row(),NetWeight='660mL',ChinaServingBasis='serving',
+                             ServingSize='1 bottle (330mL)',ServingsPerContainer='2',
+                             ChinaEnergy_kJ_100g=180,ChinaSodium_mg_100g=50))
+        self.assertEqual(r_srv['ServingSize'],'1 bottle (330mL)')
+        self.assertEqual(r_srv['Calories'],142)
+        self.assertEqual(r_srv['Sodium_mg'],165)
+
     def test_invalid_source_or_grams(self):
-        for key,value in [('ChinaEnergy_kJ_100g',-1),('ChinaEnergy_kJ_100g','nan'),('ChinaServingBasis','unknown'),('NetWeight','60ml'),('NetWeight','0g')]:
+        for key,value in [('ChinaEnergy_kJ_100g',-1),('ChinaEnergy_kJ_100g','nan'),('ChinaServingBasis','unknown'),('NetWeight','60oz'),('NetWeight','0g'),('NetWeight','0mL')]:
             with self.subTest(key=key,value=value),self.assertRaises(InputError):convert_nutrition(dict(self.row(),**{key:value}))
         with self.assertRaises(InputError):convert_nutrition(dict(self.row(),ChinaServingBasis='serving',ServingSize='one bag'))
 

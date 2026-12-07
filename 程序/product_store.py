@@ -5,7 +5,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from schema import normalize, InputError
+from schema import normalize, normalize_draft, InputError
 from workspace_paths import DEFAULT_DATA_DIR
 
 DATA_DIR=Path(os.environ.get('FOOD_LABEL_DATA_DIR',str(DEFAULT_DATA_DIR)))
@@ -24,7 +24,9 @@ class ProductStore:
     @staticmethod
     def unpack(record):
         id,sku,payload,revision,updated=record
-        return dict(json.loads(payload),_savedId=id,_savedRevision=revision,_savedAt=updated)
+        data=json.loads(payload)
+        if not data.get('RecordStatus'):data['RecordStatus']='confirmed'
+        return dict(data,_savedId=id,_savedRevision=revision,_savedAt=updated)
     def list(self,trash=False):
         conn=self.connect()
         try:return [self.unpack(r) for r in conn.execute('SELECT id,sku,payload,revision,updated FROM products WHERE id '+('IN' if trash else 'NOT IN')+' (SELECT id FROM product_trash) ORDER BY updated DESC,sku')]
@@ -41,8 +43,8 @@ class ProductStore:
             conn.commit();return self.unpack(row)
         except Exception:conn.rollback();raise
         finally:conn.close()
-    def save(self,row,id=None,revision=None):
-        clean=normalize(row)
+    def save(self,row,id=None,revision=None,draft=False):
+        clean=normalize_draft(row) if draft else normalize(row)
         conn=self.connect()
         try:
             conn.execute('BEGIN IMMEDIATE')

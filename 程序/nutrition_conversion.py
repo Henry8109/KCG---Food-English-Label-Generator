@@ -1,16 +1,21 @@
-"""Convert optional Chinese per-100g data into per-serving nutrition values."""
+"""Convert optional Chinese per-100g/100mL data into per-serving nutrition values."""
 import re
 from decimal import Decimal, ROUND_HALF_UP
 from schema import CHINA_MAP, InputError, flag, number, fmt, round_nutrient
 
-def grams(value, field):
+def amount_and_unit(value, field):
     text=str(value or '').strip()
-    match=re.fullmatch(r'(\d+(?:\.\d+)?)\s*(?:g|克)?',text,re.I)
+    match=re.fullmatch(r'(\d+(?:\.\d+)?)\s*(g|克|ml|毫升)?',text,re.I)
     if not match and field=='ServingSize':
-        match=re.search(r'[（(]\s*(\d+(?:\.\d+)?)\s*(?:g|克)\s*[)）]',text,re.I)
+        match=re.search(r'[（(]\s*(\d+(?:\.\d+)?)\s*(g|克|ml|毫升)\s*[)）]',text,re.I)
     if not match or number(match[1],field)<=0:
-        raise InputError(('净含量' if field=='NetWeight' else '每份大小')+'必须包含大于 0 的克数，才能换算每100g数据；例如 60g 或 1 pack (30g)')
-    return Decimal(match[1])
+        raise InputError(('净含量' if field=='NetWeight' else '每份大小')+'必须包含大于 0 的克数或毫升数，才能换算每100g/100mL数据；例如 60g、250mL 或 1 bottle (330mL)')
+    unit_raw=(match[2] or '').lower()
+    unit='mL' if unit_raw in ('ml','毫升') else 'g'
+    return Decimal(match[1]),unit
+
+def grams(value, field):
+    return amount_and_unit(value, field)[0]
 
 def convert_nutrition(row):
     if not isinstance(row,dict):raise InputError('产品数据必须为字段对象')
@@ -19,13 +24,14 @@ def convert_nutrition(row):
     # Validate optional source data even in manual mode; blank remains unknown.
     source={key:Decimal(str(number(row[key],key))) for key in CHINA_MAP if row.get(key) not in ('',None)}
     enabled=flag(row.get('ChinaNutritionEnabled'),bool(source))
-    result={'enabled':enabled,'basis':basis,'grams':None,'updates':{},'converted':[],
+    result={'enabled':enabled,'basis':basis,'grams':None,'unit':'g','updates':{},'converted':[],
             'missing':[target for key,target in CHINA_MAP.items() if key not in source]}
     if not enabled:return result
-    amount=grams(row.get('NetWeight') if basis=='package' else row.get('ServingSize'), 'NetWeight' if basis=='package' else 'ServingSize')
+    amount,unit=amount_and_unit(row.get('NetWeight') if basis=='package' else row.get('ServingSize'), 'NetWeight' if basis=='package' else 'ServingSize')
     result['grams']=float(amount)
+    result['unit']=unit
     if basis=='package':
-        result['updates'].update(ServingSize=fmt(float(amount))+'g',ServingsPerContainer='1')
+        result['updates'].update(ServingSize=fmt(float(amount))+unit,ServingsPerContainer='1')
     for key,value in source.items():
         target=CHINA_MAP[key]
         value=value*amount/Decimal(100)

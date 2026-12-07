@@ -161,8 +161,8 @@ def start_service():
     deadline = time.monotonic() + (40 if frozen else 6)
     while time.monotonic() < deadline:
         status = service_status()
-        if same_workspace(status) and same_data_dir(status) and status.get('pid') == child.pid:
-            write_state(child.pid)
+        if same_workspace(status) and same_data_dir(status) and valid_pid(status.get('pid')):
+            write_state(status['pid'])
             return status
         if child.poll() is not None:
             write_state(child.pid, 'failed')

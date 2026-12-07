@@ -284,9 +284,123 @@ class ReadableLayoutTests(unittest.TestCase):
         self.assertEqual(len(pages),1)
         self.assert_geometry(row,pages)
 
+    def assert_no_text_overlap(self,drawing):
+        boxes=[]
+        for op in drawing.ops:
+            if op[0]!='text' or not op[3].strip():continue
+            _,x,y,text,size,bold,family,key=op
+            ascent,descent=pdfmetrics.getAscentDescent(font_for(text,bold,family),size)
+            boxes.append((x,y-ascent,x+width(text,size,bold,family),y-descent,text,key))
+        for i,first in enumerate(boxes):
+            for second in boxes[i+1:]:
+                dx=min(first[2],second[2])-max(first[0],second[0]);dy=min(first[3],second[3])-max(first[1],second[1])
+                self.assertFalse(dx>.005 and dy>.005,f'{first[4]!r} overlaps {second[4]!r}')
+
+    def panel_row_counts(self,drawing,components):
+        rows={}
+        for component in components:
+            panel,_=self.component_panel(drawing,component)
+            y_key=round(panel[2],1)
+            rows[y_key]=rows.get(y_key,0)+1
+        return [rows[key] for key in sorted(rows)]
+
     def test_oversized_font_is_rejected_instead_of_shrunk(self):
         row=reference_row();row['TextStyles']='{"ProductName":{"size":72,"mode":"single"}}'
         with self.assertRaisesRegex(InputError,'字号|单行'):layout_pages(row)
+
+    def test_readable_combo_columns_explicit_1_to_4(self):
+        cases=[('1',260,[1,1,1,1]),('2',160,[2,2]),('3',160,[3,1]),('4',100,[4])]
+        for cols,height_mm,expected_rows in cases:
+            with self.subTest(cols=cols):
+                row=reference_row();row.update(ComboColumns=cols,LabelHeight_mm=height_mm)
+                pages,_=layout_pages(row)
+                self.assertEqual(len(pages),1)
+                self.assert_geometry(row,pages)
+                self.assert_no_text_overlap(pages[0])
+                components=json.loads(normalize(row)['Components'])
+                self.assertEqual(self.panel_row_counts(pages[0],components),expected_rows)
+
+    def test_readable_six_components_auto_prefers_balanced_rows(self):
+        row=reference_row();components=json.loads(row['Components'])
+        extra=[
+            dict(components[1],id='broth',ComponentName='Rich broth'),
+            dict(components[3],id='chili',ComponentName='Chili oil'),
+        ]
+        all_components=components+extra
+        row.update(Components=json.dumps(all_components,ensure_ascii=False),
+                   LabelWidth_mm=100,LabelHeight_mm=180,ComboColumns='auto')
+        pages,_=layout_pages(row)
+        self.assertEqual(len(pages),1)
+        self.assert_geometry(row,pages)
+        self.assert_no_text_overlap(pages[0])
+        normalized_components=json.loads(normalize(row)['Components'])
+        row_counts=self.panel_row_counts(pages[0],normalized_components)
+        self.assertIn(row_counts,([3,3],[2,2,2]),f'Expected balanced 3x2 or 2x3 rows, got {row_counts}')
+        # When height is insufficient for all candidates, error recommends tightest valid size.
+        tight=deepcopy(row);tight['LabelHeight_mm']=90
+        with self.assertRaisesRegex(InputError,r'需要约 100×\d+ mm'):
+            layout_pages(tight)
+
+    def test_readable_portrait_80x150_four_components_auto_and_two(self):
+        # Heavy reference combo succeeds on 80x150 under auto.
+        heavy=reference_row()
+        heavy.update(LabelWidth_mm=80,LabelHeight_mm=150,ComboColumns='auto')
+        pages,_=layout_pages(heavy)
+        self.assertEqual(len(pages),1)
+        self.assert_geometry(heavy,pages)
+        self.assert_no_text_overlap(pages[0])
+        # Standard 4-flavor portrait sticker succeeds on 80x150 under both auto and 2 columns.
+        for cols in ('auto','2'):
+            with self.subTest(cols=cols):
+                row=reference_row()
+                components=json.loads(row['Components'])
+                for comp in components:
+                    comp['Ingredients']='Wheat flour, water, sugar, vegetable oil, salt.'
+                row.update(Components=json.dumps(components),LabelWidth_mm=80,LabelHeight_mm=150,ComboColumns=cols)
+                pages,_=layout_pages(row)
+                self.assertEqual(len(pages),1)
+                self.assert_geometry(row,pages)
+                self.assert_no_text_overlap(pages[0])
+                if cols=='2':
+                    normalized=json.loads(normalize(row)['Components'])
+                    self.assertEqual(self.panel_row_counts(pages[0],normalized),[2,2])
+
+    def test_readable_per_component_allergens_svg_and_pdf(self):
+        row=reference_row();row['LabelHeight_mm']=130
+        components=json.loads(row['Components'])
+        components[0]['Contains']='Crustacean Shellfish (Crab), Egg'
+        components[0]['MayContain']='Sesame'
+        components[0]['TextStyles']=json.dumps({'Contains':{'font':'serif'},'MayContain':{'font':'mono','bold':False}})
+        components[1]['Contains']='Wheat'
+        row['Components']=json.dumps(components,ensure_ascii=False)
+        pages,_=layout_pages(row)
+        self.assertEqual(len(pages),1)
+        self.assert_geometry(row,pages)
+        self.assert_no_text_overlap(pages[0])
+        crab_c=[op for op in pages[0].ops if op[0]=='text' and op[-1]=='Components.crab.Contains']
+        crab_m=[op for op in pages[0].ops if op[0]=='text' and op[-1]=='Components.crab.MayContain']
+        noodle_c=[op for op in pages[0].ops if op[0]=='text' and op[-1]=='Components.noodles.Contains']
+        parent_c=[op for op in pages[0].ops if op[0]=='text' and op[-1]=='Contains']
+        self.assertTrue(crab_c)
+        self.assertIn(compact('Contains:CrustaceanShellfish(Crab),Egg'),compact(''.join(op[3] for op in crab_c)))
+        self.assertTrue(all(op[5] and op[6]=='serif' and op[4]>=READABLE_MIN for op in crab_c if op[3].strip()))
+        self.assertTrue(crab_m)
+        self.assertIn(compact('Maycontain:Sesame'),compact(''.join(op[3] for op in crab_m)))
+        self.assertTrue(all((not op[5]) and op[6]=='mono' and op[4]>=READABLE_MIN for op in crab_m if op[3].strip()))
+        self.assertTrue(noodle_c)
+        self.assertIn(compact('Contains:Wheat'),compact(''.join(op[3] for op in noodle_c)))
+        self.assertTrue(all(op[5] and op[6]=='narrow' and op[4]>=READABLE_MIN for op in noodle_c if op[3].strip()))
+        self.assertTrue(parent_c)
+        self.assertIn(compact('Wheat,Soy,Egg,CrustaceanShellfish(Crab)'),compact(''.join(op[3] for op in parent_c)))
+        svg,_=svg_text(row)
+        self.assertIn('data-field="Components.crab.Contains"',svg)
+        self.assertIn('data-field="Components.crab.MayContain"',svg)
+        self.assertIn('data-field="Components.noodles.Contains"',svg)
+        pdf=PdfReader(BytesIO(pdf_bytes([row])))
+        text=pdf.pages[0].extract_text()
+        self.assertIn('Sesame',text)
+        self.assertIn('May contain:',text)
+        self.assertIn('Crustacean Shellfish',text)
 
 
 if __name__=='__main__':unittest.main()

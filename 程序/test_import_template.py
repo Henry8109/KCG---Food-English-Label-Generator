@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 from openpyxl import load_workbook
 from excel_io import (CHINESE_HEADERS, COMPONENT_SHEET_FIELDS, export_header, export_import_template,
-                      export_products, import_products, row_fingerprint, template_fields)
+                      export_products, import_products, row_fingerprint, template_fields,
+                      diff_import_products)
 from schema import SAMPLE, FIELDS, EDITOR_CHOICES, InputError
 
 
@@ -141,7 +142,8 @@ class ImportTemplateTests(unittest.TestCase):
         expected={
             'Products':{'ChineseNameEnabled':{'','YES','NO'},'AllergenEnabled':{'','YES','NO'},
                         'Prop65':{'','YES','NO'},'LabelMode':{'single','combo'},
-                        'ComboPrintMode':{'panels','readable'},'ComboColumns':{'auto','1','2','3','4'},
+                        'SinglePrintMode':{'standard','tabular','dual_column'},
+                        'ComboPrintMode':{'panels','readable','aggregate'},'ComboColumns':{'auto','1','2','3','4'},
                         'ChinaNutritionEnabled':{'YES','NO'},'ChinaServingBasis':{'package','serving'}},
             'Components':{'ChinaNutritionEnabled':{'YES','NO'},'ChinaServingBasis':{'package','serving'}},
         }
@@ -280,6 +282,57 @@ class ImportTemplateTests(unittest.TestCase):
         self.assertEqual([row['SKU'] for row in actual],['LEGACY-001'])
         self.assertEqual(actual[0]['NetWeight'],'60g')
         self.assertEqual(actual[0]['LabelMode'],'single')
+
+    def test_flexible_chinese_and_english_header_aliases_import(self):
+        alias_map={
+            'SKU':'条码', 'ProductName':'产品名称', 'ChineseName':'中文名称', 'NetWeight':'净重',
+            'Ingredients':'配料表', 'Manufacturer':'生产商', 'Address':'厂家地址',
+            'ProductionDateText':'生产日期', 'ShelfLife':'保质期', 'CountryOfOrigin':'产地',
+            'Storage':'储存条件', 'ServingsPerContainer':'份数', 'ServingSize':'每份大小',
+            'Calories':'热量', 'TotalFat_g':'总脂肪', 'SaturatedFat_g':'饱和脂肪',
+            'TransFat_g':'反式脂肪', 'Cholesterol_mg':'胆固醇', 'Sodium_mg':'钠',
+            'TotalCarbohydrate_g':'碳水化合物', 'DietaryFiber_g':'膳食纤维',
+            'TotalSugars_g':'总糖', 'Protein_g':'蛋白质', 'VitaminD_mcg':'维生素D',
+            'Calcium_mg':'钙', 'Iron_mg':'铁', 'Potassium_mg':'钾',
+        }
+        headers=list(alias_map.values())
+        row=dict(SAMPLE,SKU='ALIAS-001',ProductName='Alias Tea Drink',NetWeight='250mL')
+        stream=StringIO();writer=csv.writer(stream)
+        writer.writerow(headers)
+        writer.writerow([row.get(key,'') for key in alias_map.keys()])
+        imported=import_products(stream.getvalue().encode('utf-8'),'csv')
+        self.assertEqual(len(imported),1)
+        self.assertEqual(imported[0]['SKU'],'ALIAS-001')
+        self.assertEqual(imported[0]['ProductName'],'Alias Tea Drink')
+        self.assertEqual(imported[0]['NetWeight'],'250mL')
+
+    def test_diff_import_products_classifies_and_preserves_blank_fields(self):
+        existing=[
+            dict(SAMPLE,id='prod-1',revision=2,SKU='SKU-1',ProductName='Old Name',ChineseName='旧中文名',DataNote='保留备注'),
+            dict(SAMPLE,id='prod-2',revision=1,SKU='SKU-2',ProductName='Same Product'),
+        ]
+        imported=[
+            dict(SAMPLE,SKU='SKU-1',ProductName='New Name',ChineseName='',DataNote=''),
+            dict(SAMPLE,SKU='SKU-2',ProductName='Same Product'),
+            dict(SAMPLE,SKU='SKU-3',ProductName='Brand New'),
+        ]
+        diff=diff_import_products(imported,existing)
+        self.assertEqual(diff['summary'],{'total':3,'new':1,'changed':1,'unchanged':1})
+        by_sku={item['sku']:item for item in diff['items']}
+        self.assertEqual(by_sku['SKU-1']['status'],'changed')
+        self.assertEqual(by_sku['SKU-1']['existingId'],'prod-1')
+        self.assertEqual(by_sku['SKU-1']['merged']['ProductName'],'New Name')
+        # Blank cells in imported sheet preserve existing non-empty values
+        self.assertEqual(by_sku['SKU-1']['merged']['ChineseName'],'旧中文名')
+        self.assertEqual(by_sku['SKU-1']['merged']['DataNote'],'保留备注')
+        changed_fields=[c['field'] for c in by_sku['SKU-1']['changes']]
+        self.assertEqual(changed_fields,['ProductName'])
+        self.assertEqual(by_sku['SKU-1']['changes'][0]['old'],'Old Name')
+        self.assertEqual(by_sku['SKU-1']['changes'][0]['new'],'New Name')
+        self.assertEqual(by_sku['SKU-2']['status'],'unchanged')
+        self.assertEqual(by_sku['SKU-2']['changes'],[])
+        self.assertEqual(by_sku['SKU-3']['status'],'new')
+        self.assertIsNone(by_sku['SKU-3']['existingId'])
 
 
 if __name__=='__main__':unittest.main()

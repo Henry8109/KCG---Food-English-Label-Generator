@@ -12,7 +12,7 @@ import webbrowser
 import time
 from threading import Lock,Event,Thread
 from schema import FIELDS,NUTRIENTS,FLAGS,ALLERGENS,SAMPLE,InputError,PLACEMENT_DEFAULTS,PROP65_ASPECT,normalize,fmt
-from excel_io import import_products,export_products,export_import_template
+from excel_io import import_products,export_products,export_import_template,diff_import_products
 from label import svg_pages,pdf_bytes,FONT_FILES
 from nutrition_conversion import convert_nutrition
 from schema import ACTIVE_NUTRIENTS,HIDDEN_FIELDS,EDITOR_CHOICES
@@ -23,10 +23,11 @@ from backup_service import BackupService
 from storage_usage import workspace_usage
 from workspace_services import archive_work_state,migrate_legacy_state,open_workspace_path
 from workspace_recovery import recovery_snapshot,restore_product,restore_workspace
+from ocr_service import ocr_status,extract_packaging_fields,recognize_region,parse_pasted_text
 
 ROOT=Path(__file__).parent
 TOKEN=secrets.token_urlsafe(24)
-MAX_BODY=20*1024*1024
+MAX_BODY=30*1024*1024
 DOWNLOADS={}
 DOWNLOAD_LOCK=Lock()
 _BACKUPS={}
@@ -98,6 +99,8 @@ class Handler(BaseHTTPRequestHandler):
             except (InputError,ValueError) as exc:return self.send({'error':str(exc)},status=400)
         if path=='/api/status':
             return self.send({'software':'KCG食品英文标签生成器','workspaceRoot':str(WORKSPACE_ROOT),'dataDir':str(STORE.directory),'pid':os.getpid()})
+        if path=='/api/ocr/status':
+            return self.send(ocr_status())
         if path=='/api/import-template':
             try:
                 content=export_import_template()
@@ -143,6 +146,15 @@ class Handler(BaseHTTPRequestHandler):
                 if not name.lower().endswith('.'+kind):name+='.'+kind
                 archive_generated(data,name,imported=True)
                 return self.send({'products':products})
+            if path in ('/api/import/preview','/api/import/preview/xlsx','/api/import/preview/csv'):
+                query_kind=parse_qs(urlsplit(self.path).query).get('kind',[''])[0].lower()
+                raw_name=unquote(self.headers.get('X-Import-FileName',''))
+                if path.endswith('/csv') or query_kind=='csv' or (not query_kind and raw_name.lower().endswith('.csv')):
+                    kind='csv'
+                else:
+                    kind='xlsx'
+                products=import_products(data,kind)
+                return self.send(diff_import_products(products,STORE.list()))
             obj=json.loads(data)
             if path.startswith('/api/workspace/'):
                 if not isinstance(obj,dict):raise InputError('软件资料请求格式不正确')
@@ -182,11 +194,33 @@ class Handler(BaseHTTPRequestHandler):
                 product=STORE.set_deleted(obj['id'],obj.get('revision'),path.endswith('/delete'))
                 return self.send({'product':product,'backup':backup_service().ensure_backup(reason='after-delete-or-restore')})
             if path=='/api/convert-nutrition':return self.send(convert_nutrition(obj))
+            if path=='/api/ocr/extract':
+                if not isinstance(obj,dict):raise InputError('OCR 请求格式不正确')
+                return self.send(extract_packaging_fields(obj.get('images'),existing_products=STORE.list()))
+            if path=='/api/ocr/region':
+                if not isinstance(obj,dict):raise InputError('区域重识请求格式不正确')
+                return self.send(recognize_region(
+                    obj.get('dataUrl'),
+                    crop=obj.get('crop'),
+                    rotation=obj.get('rotation',0),
+                    target_section=obj.get('targetSection','all'),
+                    existing_products=STORE.list(),
+                ))
+            if path=='/api/parse-text':
+                if not isinstance(obj,dict):raise InputError('文本解析请求格式不正确')
+                return self.send(parse_pasted_text(
+                    obj.get('text'),
+                    existing_products=STORE.list(),
+                    target_section=obj.get('targetSection','all'),
+                ))
             if path=='/api/products/save':
                 if not isinstance(obj,dict):raise InputError('保存数据无效')
                 backup_service().ensure_backup(reason='before-product-save')
-                saved=STORE.save(obj.get('row'),obj.get('id'),obj.get('revision'))
-                return self.send({'product':saved,'message':'产品已永久保存到本地资料库','backup':backup_service().ensure_backup(reason='after-product-save')})
+                row_data=obj.get('row') if obj.get('row') is not None else obj.get('product')
+                is_draft=bool(obj.get('draft'))
+                saved=STORE.save(row_data,obj.get('id'),obj.get('revision'),draft=is_draft)
+                msg='草稿已保存到本地资料库（补齐必填项并保存产品后可导出正式 PDF）' if is_draft else '产品已永久保存到本地资料库'
+                return self.send({'product':saved,'message':msg,'backup':backup_service().ensure_backup(reason='after-product-save')})
             if path=='/api/preview':
                 pages,warnings=svg_pages(obj)
                 return self.send({'svg':pages[0],'pages':pages,'warnings':warnings})
@@ -194,6 +228,8 @@ class Handler(BaseHTTPRequestHandler):
                 rows=obj.get('rows',[]) if isinstance(obj,dict) else []
                 if not isinstance(rows,list) or not rows or len(rows)>10000: raise InputError('产品数量无效')
                 if obj.get('format')=='pdf':
+                    if any(isinstance(r,dict) and r.get('RecordStatus')=='draft' for r in rows):
+                        raise InputError('存在草稿状态产品，请先补齐必填项并点击「保存产品」转为正式版后再导出 PDF')
                     content=pdf_bytes(rows);kind='application/pdf';filename=pdf_filename(rows)
                 elif obj.get('format')=='excel':
                     content=export_products(rows);kind='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';filename='products-edited.xlsx'
@@ -208,6 +244,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({'url':'/download/'+key,'filename':filename,'savedTo':str(saved)})
             if not isinstance(obj,list) or len(obj)>10000: raise InputError('请提交最多 10000 个产品')
             if path=='/api/pdf':
+                if any(isinstance(r,dict) and r.get('RecordStatus')=='draft' for r in obj):
+                    raise InputError('存在草稿状态产品，请先补齐必填项并点击「保存产品」转为正式版后再导出 PDF')
                 content=pdf_bytes(obj);filename=pdf_filename(obj);archive_generated(content,filename)
                 return self.send(content,'application/pdf',filename=filename)
             if path=='/api/excel':

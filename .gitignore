@@ -34,3 +34,10 @@
 /打包工具/*
 !/打包工具/*.py
 !/打包工具/*.txt
+!/frontend/
+/frontend/*
+!/frontend/package.json
+!/frontend/package-lock.json
+!/frontend/vite.config.js
+!/frontend/src/
+!/frontend/src/**

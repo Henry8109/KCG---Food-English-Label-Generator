@@ -95,7 +95,7 @@ class ComboLayoutTests(unittest.TestCase):
             self.assertAlmostEqual(float(page.mediabox.width),size*MM,places=4)
             self.assertAlmostEqual(float(page.mediabox.height),size*MM,places=4)
             text=page.extract_text()
-            self.assertIn('不等苏式蟹黄面',text)
+            self.assertIn('不等蘇式蟹黃麵',text)
             self.assertEqual(text.count('Nutrition Facts'),4)
             operators={operator for args,operator in page.get_contents().operations}
             self.assertTrue({b'Tj',b'l',b're'}.issubset(operators))
@@ -121,6 +121,45 @@ class ComboLayoutTests(unittest.TestCase):
         self.assertTrue(all(op[-2]=='sans' and op[5] for op in untouched))
         ingredients=[op for op in drawing.ops if op[0]=='text' and op[-1]=='Components.topping.Ingredients']
         self.assertTrue(all(op[-2]=='mono' and op[5] for op in ingredients))
+
+    def test_per_component_allergens_in_panels_svg_and_pdf(self):
+        row=combo_product(120)
+        row.update(AllergenEnabled='YES',Contains='Wheat, Soy',MayContain='Peanuts')
+        components=json.loads(row['Components'])
+        components[0]['Contains']='Crustacean Shellfish (Crab), Egg'
+        components[0]['MayContain']='Sesame'
+        components[0]['TextStyles']=json.dumps({'Contains':{'font':'serif'},'MayContain':{'font':'mono','bold':False}})
+        components[1]['Contains']='Wheat'
+        row['Components']=json.dumps(components)
+        drawing,_=layout(row)
+        crab_c=[op for op in drawing.ops if op[0]=='text' and op[-1]=='Components.topping.Contains']
+        crab_m=[op for op in drawing.ops if op[0]=='text' and op[-1]=='Components.topping.MayContain']
+        noodle_c=[op for op in drawing.ops if op[0]=='text' and op[-1]=='Components.noodles.Contains']
+        vinegar_c=[op for op in drawing.ops if op[0]=='text' and op[-1]=='Components.vinegar.Contains']
+        parent_c=[op for op in drawing.ops if op[0]=='text' and op[-1]=='Contains']
+        parent_m=[op for op in drawing.ops if op[0]=='text' and op[-1]=='MayContain']
+        self.assertTrue(crab_c)
+        self.assertIn('Crustacean Shellfish (Crab), Egg',''.join(op[3] for op in crab_c))
+        self.assertTrue(all(op[5] and op[6]=='serif' for op in crab_c if op[3].strip()))
+        self.assertTrue(crab_m)
+        self.assertIn('May contain:',''.join(op[3] for op in crab_m))
+        self.assertIn('Sesame',''.join(op[3] for op in crab_m))
+        self.assertTrue(all((not op[5]) and op[6]=='mono' for op in crab_m if op[3].strip()))
+        self.assertTrue(noodle_c)
+        self.assertIn('Wheat',''.join(op[3] for op in noodle_c))
+        self.assertTrue(all(op[5] for op in noodle_c if op[3].strip()))
+        self.assertFalse(vinegar_c)
+        self.assertIn('Wheat, Soy',''.join(op[3] for op in parent_c))
+        self.assertIn('Peanuts',''.join(op[3] for op in parent_m))
+        svg,_=svg_text(row)
+        self.assertIn('data-field="Components.topping.Contains"',svg)
+        self.assertIn('data-field="Components.topping.MayContain"',svg)
+        self.assertIn('data-field="Components.noodles.Contains"',svg)
+        pdf=PdfReader(BytesIO(pdf_bytes([row])))
+        text=pdf.pages[0].extract_text()
+        self.assertIn('Crustacean Shellfish',text)
+        self.assertIn('Sesame',text)
+        self.assertIn('Peanuts',text)
 
     def test_tiny_combination_reports_actionable_fit_error(self):
         with self.assertRaisesRegex(InputError,'组合标签.*增大标签尺寸'):

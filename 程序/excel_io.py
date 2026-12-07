@@ -33,8 +33,9 @@ CHINESE_HEADERS = {
     'TextStyles':'文字格式设置',
     'LabelMode':'标签模式（single单品或combo组合）',
     'Components':'料包资料JSON（可改用Components表）',
+    'SinglePrintMode':'单品打印版式（standard标准竖版/tabular横版/dual_column双列）',
     'ComboColumns':'组合营养表每行列数',
-    'ComboPrintMode':'组合打印版式（panels原版或readable清晰打印）',
+    'ComboPrintMode':'组合打印版式（panels原版/readable清晰打印/aggregate北美多列）',
     'SingleProp65Placement':'单品Prop65位置备份',
     'ComboProp65Placement':'组合Prop65位置备份',
     'ChinaNutritionEnabled':'启用中国每100g营养换算',
@@ -49,6 +50,61 @@ for key in EXPORT_FIELDS:
 
 def export_header(key):
     return key+' / '+CHINESE_HEADERS[key]
+
+HEADER_ALIASES = {
+    'sku':'SKU', '条码':'SKU', '条形码':'SKU', 'sku编号':'SKU', '货号':'SKU', '商品编号':'SKU', '产品编号':'SKU', '编码':'SKU', 'item no':'SKU', 'item number':'SKU', 'barcode':'SKU',
+    '产品名称':'ProductName', '英文名称':'ProductName', '商品名称':'ProductName', '品名':'ProductName', '英文品名':'ProductName', 'product name':'ProductName', 'english name':'ProductName', 'name':'ProductName',
+    '中文名称':'ChineseName', '中文品名':'ChineseName', 'chinese name':'ChineseName',
+    '净重':'NetWeight', '净含量':'NetWeight', '规格':'NetWeight', '重量':'NetWeight', '净含量(g)':'NetWeight', '净含量（g）':'NetWeight', '净含量(ml)':'NetWeight', '净含量（ml）':'NetWeight', 'net weight':'NetWeight', 'weight':'NetWeight', 'net wt':'NetWeight',
+    '配料表':'Ingredients', '配料':'Ingredients', '成分':'Ingredients', '成分表':'Ingredients', '原料':'Ingredients', 'ingredients':'Ingredients',
+    '生产商':'Manufacturer', '厂家':'Manufacturer', '制造商':'Manufacturer', '生产企业':'Manufacturer', 'manufacturer':'Manufacturer',
+    '地址':'Address', '厂家地址':'Address', '生产地址':'Address', '制造商地址':'Address', 'address':'Address',
+    '生产日期':'ProductionDateText', '生产日期文字':'ProductionDateText', 'production date':'ProductionDateText',
+    '保质期':'ShelfLife', '保质期(月)':'ShelfLife', '保质期（月）':'ShelfLife', 'shelf life':'ShelfLife',
+    '产地':'CountryOfOrigin', '原产地':'CountryOfOrigin', '原产国':'CountryOfOrigin', 'country of origin':'CountryOfOrigin', 'origin':'CountryOfOrigin',
+    '储存条件':'Storage', '贮存条件':'Storage', '保存方式':'Storage', '储存方式':'Storage', 'storage':'Storage',
+    '份数':'ServingsPerContainer', '每包装份数':'ServingsPerContainer', '每盒份数':'ServingsPerContainer', 'servings per container':'ServingsPerContainer', 'servings':'ServingsPerContainer',
+    '每份大小':'ServingSize', '每份食用量':'ServingSize', '食用份量':'ServingSize', 'serving size':'ServingSize',
+    '热量':'Calories', '能量':'Calories', '卡路里':'Calories', 'calories':'Calories',
+    '总脂肪':'TotalFat_g', '脂肪':'TotalFat_g', 'total fat':'TotalFat_g',
+    '饱和脂肪':'SaturatedFat_g', 'saturated fat':'SaturatedFat_g',
+    '反式脂肪':'TransFat_g', 'trans fat':'TransFat_g',
+    '胆固醇':'Cholesterol_mg', 'cholesterol':'Cholesterol_mg',
+    '钠':'Sodium_mg', 'sodium':'Sodium_mg',
+    '总碳水化合物':'TotalCarbohydrate_g', '碳水化合物':'TotalCarbohydrate_g', 'total carbohydrate':'TotalCarbohydrate_g', 'carbs':'TotalCarbohydrate_g',
+    '膳食纤维':'DietaryFiber_g', 'dietary fiber':'DietaryFiber_g', 'fiber':'DietaryFiber_g',
+    '总糖':'TotalSugars_g', '糖':'TotalSugars_g', 'total sugars':'TotalSugars_g', 'sugars':'TotalSugars_g',
+    '蛋白质':'Protein_g', '蛋白':'Protein_g', 'protein':'Protein_g',
+    '维生素d':'VitaminD_mcg', 'vitamin d':'VitaminD_mcg',
+    '钙':'Calcium_mg', 'calcium':'Calcium_mg',
+    '铁':'Iron_mg', 'iron':'Iron_mg',
+    '钾':'Potassium_mg', 'potassium':'Potassium_mg',
+    '过敏原':'Contains', '过敏源':'Contains', '含有过敏原':'Contains', '直接含有的过敏源':'Contains', 'contains':'Contains',
+    '可能含有':'MayContain', '可能含有的过敏源':'MayContain', 'may contain':'MayContain',
+    '备注':'DataNote', '数据备注':'DataNote', 'note':'DataNote', 'notes':'DataNote',
+    '单品打印版式':'SinglePrintMode', 'single print mode':'SinglePrintMode',
+}
+_CHINESE_TO_FIELD = {label.strip().lower(): key for key, label in CHINESE_HEADERS.items()}
+
+def _clean_header_token(text):
+    token=str(text or '').strip()
+    for suffix in ('（必填）','(必填)','（单品必填）','(单品必填)','（父表总配料为空时必填）','(父表总配料为空时必填)'):
+        if token.endswith(suffix):token=token[:-len(suffix)].strip()
+    return token
+
+def resolve_header(raw_header, valid_fields=None):
+    text=str(raw_header or '').strip()
+    if not text:return ''
+    allowed=set(valid_fields) if valid_fields is not None else set(FIELDS)
+    prefix=text.split('/',1)[0].strip()
+    if prefix in allowed:return prefix
+    candidates=[_clean_header_token(text), _clean_header_token(prefix)]
+    if '/' in text:candidates.append(_clean_header_token(text.split('/',1)[1]))
+    for candidate in candidates:
+        low=candidate.lower()
+        mapped=HEADER_ALIASES.get(low) or _CHINESE_TO_FIELD.get(low)
+        if mapped and mapped in allowed:return mapped
+    return prefix
 
 TEMPLATE_META_SHEET = '_ImportTemplate'
 TEMPLATE_KIND = 'food-label-import-template-v1'
@@ -115,8 +171,9 @@ def template_fields():
 
 COMPONENT_SHEET_FIELDS = ['SKU'] + [key for key in COMPONENT_FIELDS if key not in HIDDEN_FIELDS] + ['ExtraFields']
 COMPONENT_HEADERS = {**CHINESE_HEADERS,'id':'料包编号（可留空）','ComponentName':'料包英文名称',
-                     'ComponentChineseName':'料包中文名称','Ingredients':'料包配料','NetWeight':'料包净含量（g）',
-                     'ExtraFields':'扩展资料JSON（旧版兼容）'}
+                     'ComponentChineseName':'料包中文名称','Ingredients':'料包配料',
+                     'Contains':'料包/口味直接含有的过敏源','MayContain':'料包/口味可能含有的过敏源',
+                     'NetWeight':'料包净含量（g）','ExtraFields':'扩展资料JSON（旧版兼容）'}
 
 def component_header(key):return key+' / '+COMPONENT_HEADERS[key]
 
@@ -133,7 +190,7 @@ def add_component_sheet(workbook, rows, example=False):
         sheet.append([excel_choice(key,value) if example and key in EDITOR_CHOICES else value
                       for key,value in zip(COMPONENT_SHEET_FIELDS,values)])
     sheet.freeze_panes='D3' if example else 'D2';sheet.auto_filter.ref=sheet.dimensions;sheet.sheet_view.zoomScale=85
-    widths={'SKU':22,'id':22,'ComponentName':36,'ComponentChineseName':24,'Ingredients':55,'TextStyles':38,'ExtraFields':38}
+    widths={'SKU':22,'id':22,'ComponentName':36,'ComponentChineseName':24,'Ingredients':55,'Contains':32,'MayContain':32,'TextStyles':38,'ExtraFields':38}
     for column,key in enumerate(COMPONENT_SHEET_FIELDS,1):
         cell=sheet.cell(1,column)
         if example:style_template_header(cell,key,component=True)
@@ -163,7 +220,7 @@ def template_example(fields):
     row={key:SAMPLE.get(key,'') for key in fields}
     row.update(SKU='EXAMPLE-LY001',NetWeight=60,ShelfLife=6,LabelWidth_mm=100,LabelHeight_mm=100,
                ChinaNutritionEnabled='',ChinaServingBasis='package',
-               Prop65X_mm='',Prop65Y_mm='',Prop65Width_mm='',LabelMode='single',ComboColumns='auto',ComboPrintMode='panels')
+               Prop65X_mm='',Prop65Y_mm='',Prop65Width_mm='',LabelMode='single',SinglePrintMode='standard',ComboColumns='auto',ComboPrintMode='panels')
     return {key:row.get(key,'') for key in fields}
 
 def template_combo_example(fields):
@@ -174,7 +231,7 @@ def template_combo_example(fields):
                Address='No. 18 Huaxi Road, Economic Development Zone, Xinghua City, Taizhou City, Jiangsu Province, China. No. 9 and 10 Seasoning Cluster Area, Development Zone',
                ProductionDateText='See package',ShelfLife='see outer package code',CountryOfOrigin='China',
                Storage='Store in a dry and cool place at room temperature',ServingsPerContainer='',ServingSize='',
-               LabelWidth_mm=100,LabelHeight_mm=100,LabelMode='combo',ComboColumns='4',ComboPrintMode='readable',
+               LabelWidth_mm=100,LabelHeight_mm=100,LabelMode='combo',SinglePrintMode='standard',ComboColumns='4',ComboPrintMode='readable',
                Prop65='YES',AllergenEnabled='YES',Contains='Wheat, Soy, Egg, Crustacean Shellfish (Crab)',
                ChinaNutritionEnabled='NO',ChinaServingBasis='package',Prop65X_mm='',Prop65Y_mm='',Prop65Width_mm='',
                DataNote='四个子食品组合填写示例。资料抄录自用户参考标签图片，营养值仅演示填写方式，实际产品请核对自己的检测资料。')
@@ -236,9 +293,10 @@ def export_import_template():
         ('红字示例','Products第2行是单食品示例，第3行是四个子食品组合示例；Components第2–5行是该组合的四个子食品。可覆盖示例或从Products第4行、Components第6行录入。原样保留的整组示例在XLSX导入时自动跳过。'),
         ('下拉选项','与网页编辑标签资料中的选项一致。点击单元格右侧箭头选择“英文值 / 中文说明”；空白填写行也可选择。旧版纯英文值仍可导入。Contains及MayContain可自由填写多个过敏源，不限制为单选。'),
         ('每行一个产品','SKU按文本填写，保留前导零；不同产品的SKU不能重复。不要使用公式，请粘贴为数值。'),
-        ('组合产品','Products仍是一SKU一行，LabelMode选择combo；Components表同SKU每个料包一行（1–8个）。组合产品的整体营养区不打印，营养数值填写在Components表。修改组合示例父产品资料或任一子食品后，会导入同SKU的完整组合；更改父SKU时必须同步更改所有子食品的SKU，不会自动猜测关联。'),
-        ('料包营养','Components里填写各料包自己的名称、配料、克数及每份营养。中国营养仍按每100g填写，换算使用该料包克数，不能填整套产品克数。料包id可留空，导出后会保留稳定编号。'),
-        ('清晰打印','ComboPrintMode填panels保留原版；填readable使用同页独立营养表，一款产品单页打印，每个料包各自保留完整Nutrition Facts与脚注，保留全部资料。最小字号6pt；放不下会明确报错，请调整排版，不会自动分页。'),
+        ('组合产品','Products仍是一SKU一行，LabelMode选择combo；Components表同SKU每个料包/口味一行（1–16个）。组合产品的整体营养区不打印，营养数值填写在Components表。修改组合示例父产品资料或任一子食品后，会导入同SKU的完整组合；更改父SKU时必须同步更改所有子食品的SKU，不会自动猜测关联。'),
+        ('料包营养','Components里填写各料包/口味自己的名称、配料、可选过敏源（Contains/MayContain）、克数及每份营养。中国营养仍按每100g/100mL填写，换算使用该料包克数，不能填整套产品克数。料包id可留空，导出后会保留稳定编号。'),
+        ('单品打印版式','SinglePrintMode填standard使用标准竖版（默认，适合方形贴纸）；填tabular使用FDA横版营养表（适合矮宽贴纸）；填dual_column使用FDA双列营养表（并列展示每份+整包营养）。'),
+        ('清晰打印','ComboPrintMode填panels保留原版；填readable使用同页独立营养表，一款产品单页打印，支持ComboColumns（auto或1–4列）与大尺寸贴纸，每个料包各自保留完整Nutrition Facts与脚注，保留全部资料，最小字号6pt；填aggregate使用北美FDA多列合并营养表，各口味并列展示并自动适配标签纸尺寸。放不下会明确报错，请调整排版，不会自动分页。'),
         ('清晰版字体','未指定英文字体时，清晰版使用内置Liberation Sans Narrow紧凑字体；TextStyles中的font可填narrow。既有sans等字体设置仍保留。'),
         ('净含量与保质期','NetWeight只填克数，如60；ShelfLife只填月份数，如6。软件自动添加g和months。生产日期留空默认See package。'),
         ('营养含量','英文区按每份填写；留空按0。Calories为整数，其余营养含量保留一位小数，0除外。'),
@@ -268,8 +326,9 @@ def export_import_template():
         elif key=='ChinaServingBasis':help_text='package：整包；serving：每份。'
         elif key=='TextStyles':help_text='可留空，在网页设置文字格式；也可保留软件导出的JSON。font可用sans、serif、mono、chinese、narrow（Liberation Sans Narrow）。'
         elif key=='LabelMode':help_text='下拉选择single：一个营养表；combo：同一标签分料包配料和多个营养表，请在Components表填写料包。'
+        elif key=='SinglePrintMode':help_text='standard：标准竖版（默认，适合方形贴纸）；tabular：FDA横版（适合矮宽贴纸）；dual_column：FDA双列（每份+整包）。'
         elif key=='ComboColumns':help_text='auto自动排版，或1、2、3、4，控制组合营养表每行列数。'
-        elif key=='ComboPrintMode':help_text='panels：原版（默认）；readable：同页独立营养表，最小字号6pt，保留各表完整信息，放不下会明确报错，不自动分页。'
+        elif key=='ComboPrintMode':help_text='panels：原版（默认）；readable：同页独立营养表，最小字号6pt；aggregate：北美FDA多列合并营养表，各口味并列展示并自动适配标签纸尺寸。放不下会明确报错，不自动分页。'
         elif key in ('LabelWidth_mm','LabelHeight_mm'):help_text='20–300毫米，留空默认100。'
         elif key in ('Contains','MayContain','AllergenCustomText'):help_text='未填不占标签位置，按实际配方填写。'
         elif key=='DataNote':help_text='数据来源或内部备注，不打印在标签上。'
@@ -322,7 +381,7 @@ def read_component_sheet(workbook, example_fingerprints=(), active_example_skus=
     for sku,raw,is_example in pending:
         if is_example and sku not in active_skus:continue
         grouped.setdefault(sku,[]).append(raw)
-        if len(grouped[sku])>8:raise InputError(f'Components中的SKU {sku}最多8个料包')
+        if len(grouped[sku])>16:raise InputError(f'Components中的SKU {sku}最多16个料包')
     if sum(map(len,grouped.values()))>80000:raise InputError('Components表最多80000个料包')
     return grouped
 
@@ -356,7 +415,7 @@ def import_products(data, kind='xlsx'):
                 if any(isinstance(x,str) and x.startswith('=') for x in row):
                     raise InputError(f'Excel 第 {index+1} 行包含公式，请先粘贴为数值再导入')
                 rows.append(list(row))
-            parent_headers=[str(h or '').strip().split('/',1)[0].strip() for h in rows[0]] if rows else []
+            parent_headers=[resolve_header(h) for h in rows[0]] if rows else []
             while parent_headers and not parent_headers[-1]:parent_headers.pop()
             active_example_skus={str(raw.get('SKU') or '').strip()
                                  for raw in (dict(zip(parent_headers,values)) for values in rows[1:])
@@ -368,7 +427,7 @@ def import_products(data, kind='xlsx'):
         except Exception: raise InputError('无法读取 XLSX，请使用模板中的 Products 表')
     else: raise InputError('只支持 .xlsx 和 UTF-8 .csv')
     if not rows: raise InputError('文件为空')
-    headers=[str(h or '').strip().split('/',1)[0].strip() for h in rows[0]]
+    headers=[resolve_header(h) for h in rows[0]]
     while headers and not headers[-1]: headers.pop()
     if len(set(headers))!=len(headers) or '' in headers: raise InputError('表头有重复字段或空白列')
     missing=[k for k in REQUIRED if k not in headers]
@@ -402,6 +461,61 @@ def import_products(data, kind='xlsx'):
     if errors: raise InputError('\n'.join(errors[:20]))
     if not products: raise InputError('模板未填写实际产品，请覆盖红字示例或从示例下方空白行录入后再导入。' if example_fingerprints else 'Products 表未填写产品行')
     return products
+
+def _values_equal(a, b):
+    if a in ('',None) and b in ('',None):return True
+    if isinstance(a,(int,float)) and not isinstance(a,bool) and isinstance(b,(int,float)) and not isinstance(b,bool):
+        return float(a)==float(b)
+    return str(a).strip()==str(b).strip()
+
+def diff_import_products(imported_rows, existing_products):
+    """Compare imported rows by SKU against existing saved products.
+
+    Blank cells in imported rows preserve existing non-empty values instead of wiping them out.
+    """
+    existing_by_sku={}
+    for product in (existing_products or []):
+        sku=str(product.get('SKU') or '').strip()
+        if sku:existing_by_sku[sku]=product
+    compare_fields=[key for key in FIELDS if key!='IsDemo' and key not in HIDDEN_FIELDS]
+    items=[];counts={'new':0,'changed':0,'unchanged':0}
+    for row in (imported_rows or []):
+        sku=str(row.get('SKU') or '').strip()
+        existing=existing_by_sku.get(sku)
+        if existing is None:
+            merged=dict(row)
+            status='new'
+            changes=[]
+            existing_id=None
+            existing_revision=None
+        else:
+            merged=dict(row)
+            for key in FIELDS:
+                if merged.get(key) in ('',None) and existing.get(key) not in ('',None):
+                    merged[key]=existing[key]
+            changes=[]
+            for key in compare_fields:
+                old_val=existing.get(key,'')
+                new_val=merged.get(key,'')
+                if not _values_equal(old_val,new_val):
+                    changes.append({'field':key,'label':CHINESE_HEADERS.get(key,key),'old':old_val,'new':new_val})
+            status='changed' if changes else 'unchanged'
+            existing_id=existing.get('id')
+            existing_revision=existing.get('revision')
+        counts[status]+=1
+        items.append({
+            'sku':sku,
+            'status':status,
+            'changes':changes,
+            'merged':merged,
+            'existingId':existing_id,
+            'existingRevision':existing_revision,
+        })
+    return {
+        'summary':{'total':len(items),**counts},
+        'items':items,
+        'products':[item['merged'] for item in items],
+    }
 
 def export_products(rows):
     if not rows: raise InputError('没有产品可以保存')

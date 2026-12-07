@@ -93,6 +93,8 @@ def _write_synced(path, payload):
 
 def _sync_directory(path):
     # The snapshot still works on platforms that do not support directory fsync.
+    if os.name == 'nt':
+        return
     try:
         descriptor = os.open(str(path), os.O_RDONLY)
         try:
@@ -432,7 +434,7 @@ class BackupService:
                     target.close()
                 for suffix in ('-wal', '-shm'):
                     Path(str(destination) + suffix).unlink(missing_ok=True)
-                with destination.open('rb') as stream:
+                with destination.open('r+b') as stream:
                     os.fsync(stream.fileno())
                 for relative, payload in state_files:
                     _write_synced(staging / '工作状态' / relative, payload)

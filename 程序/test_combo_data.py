@@ -66,11 +66,11 @@ class ComboDataTests(unittest.TestCase):
     def test_invalid_components_and_duplicate_ids_are_rejected(self):
         cases=[[],[self.component(),self.component()],['invalid'],
                [self.component(NetWeight=0)], [self.component(ComponentName='')],
-               [self.component(id='invalid.path')], [self.component()]*9]
+               [self.component(id='invalid.path')], [self.component()]*17]
         for components in cases:
             with self.subTest(components=components),self.assertRaises(InputError):normalize_components(components)
         with self.assertRaises(InputError):normalize_components('{broken')
-        with self.assertRaises(InputError):normalize_components([self.component(FutureData='x'*250001)])
+        with self.assertRaises(InputError):normalize_components([self.component(FutureData='x'*500001)])
         with self.assertRaisesRegex(InputError,'Ingredients'):normalize(self.product([self.component(Ingredients='')]))
 
     def test_legacy_single_product_keeps_existing_behavior(self):
@@ -102,7 +102,9 @@ class ComboDataTests(unittest.TestCase):
         self.assertEqual(json.loads(actual['Components']),json.loads(row['Components']))
         workbook=load_workbook(BytesIO(export_import_template()))
         headers=[cell.value for cell in workbook['Products'][1]]
-        self.assertIn('ComboPrintMode / 组合打印版式（panels原版或readable清晰打印）',headers)
+        self.assertIn('ComboPrintMode / 组合打印版式（panels原版/readable清晰打印/aggregate北美多列）',headers)
+        agg=normalize(self.product(ComboPrintMode='aggregate'))
+        self.assertEqual(import_products(export_products([agg]))[0]['ComboPrintMode'],'aggregate')
         instructions=' '.join(str(value or '') for values in workbook['Instructions'].iter_rows(values_only=True) for value in values)
         self.assertIn('最小字号6pt',instructions)
         self.assertNotIn('5.5pt',instructions)
@@ -193,6 +195,48 @@ class ComboDataTests(unittest.TestCase):
         workbook=load_workbook(BytesIO(export_products([self.product()])))
         sheet=workbook['Components'];sheet.append([cell.value for cell in sheet[2]])
         with self.assertRaisesRegex(InputError,'编号重复'):import_products(self.save(workbook))
+
+    def test_component_allergens_normalization_length_and_excel_roundtrip(self):
+        comps=[
+            dict(id='fl-1',ComponentName='Original Flavor',NetWeight='30g',Ingredients='Wheat flour, milk',
+                 Contains='  Wheat, Milk  ',MayContain='  Soy  '),
+            dict(id='fl-2',ComponentName='Matcha Flavor',NetWeight='30g',Ingredients='Wheat flour, green tea',
+                 Contains='',MayContain=''),
+        ]
+        row=normalize(self.product(Components=json.dumps(comps)))
+        saved_comps=json.loads(row['Components'])
+        self.assertEqual(saved_comps[0]['Contains'],'Wheat, Milk')
+        self.assertEqual(saved_comps[0]['MayContain'],'Soy')
+        self.assertEqual(saved_comps[1]['Contains'],'')
+        self.assertEqual(saved_comps[1]['MayContain'],'')
+        # Excel roundtrip preserves per-component Contains & MayContain
+        restored=import_products(export_products([row]))[0]
+        restored_comps=json.loads(restored['Components'])
+        self.assertEqual(restored_comps[0]['Contains'],'Wheat, Milk')
+        self.assertEqual(restored_comps[0]['MayContain'],'Soy')
+        # Max length (>5000) raises InputError
+        too_long=[dict(comps[0],Contains='A'*5001)]
+        with self.assertRaisesRegex(InputError,'5000'):
+            normalize(self.product(Components=json.dumps(too_long)))
+        # Legacy Excel without Contains/MayContain columns in Components sheet still imports
+        wb=load_workbook(BytesIO(export_products([row])))
+        ws=wb['Components']
+        headers=[cell.value.split('/',1)[0].strip() for cell in ws[1]]
+        for col_name in ('MayContain','Contains'):
+            if col_name in headers:
+                ws.delete_cols(headers.index(col_name)+1)
+                headers=[cell.value.split('/',1)[0].strip() for cell in ws[1]]
+        legacy=import_products(self.save(wb))[0]
+        self.assertEqual(json.loads(legacy['Components'])[0]['Contains'],'')
+
+    def test_sixteen_components_boundary(self):
+        sixteen=[dict(id=f'flavor-{i}',ComponentName=f'Flavor {i}',NetWeight='20g',Ingredients='Water, sugar')
+                 for i in range(1,17)]
+        normalized=normalize(self.product(Components=json.dumps(sixteen)))
+        self.assertEqual(len(json.loads(normalized['Components'])),16)
+        seventeen=sixteen+[dict(id='flavor-17',ComponentName='Flavor 17',NetWeight='20g',Ingredients='Water, sugar')]
+        with self.assertRaisesRegex(InputError,'1–16'):
+            normalize(self.product(Components=json.dumps(seventeen)))
 
 
 if __name__=='__main__':unittest.main()

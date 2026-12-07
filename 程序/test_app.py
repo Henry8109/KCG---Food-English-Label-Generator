@@ -91,7 +91,8 @@ class CoreTests(unittest.TestCase):
         p=PdfReader(BytesIO(pdf_bytes([self.row]))).pages[0]
         self.assertAlmostEqual(float(p.mediabox.width),100*72/25.4,places=4)
         self.assertAlmostEqual(float(p.mediabox.height),100*72/25.4,places=4)
-        text=p.extract_text();self.assertIn('桂圆抱莲子',text);self.assertIn('236',text)
+        text=p.extract_text();self.assertIn('桂圓抱蓮子',text);self.assertIn('236',text)
+        self.assertNotIn('桂圆抱莲子',text)
         self.assertNotIn('LAYOUT SAMPLE',text)
     def test_embedded_fonts_and_chinese_bold_override(self):
         bold=dict(SAMPLE,Ingredients='桂圆 and lotus seeds')
@@ -101,7 +102,7 @@ class CoreTests(unittest.TestCase):
         for page in pages:
             title_fonts=[]
             def inspect_text(text,cm,tm,font,size):
-                if '桂圆抱莲子' in text:title_fonts.append(str(font['/BaseFont']))
+                if '桂圓抱蓮子' in text:title_fonts.append(str(font['/BaseFont']))
             page.extract_text(visitor_text=inspect_text)
             chinese_fonts.append(title_fonts)
             for font in page['/Resources']['/Font'].values():
@@ -185,7 +186,7 @@ class CoreTests(unittest.TestCase):
     def test_chinese_and_prop_switches(self):
         self.row.update(ChineseNameEnabled='NO',Prop65='YES',Prop65Text='OLD TEXT IGNORED')
         page=PdfReader(BytesIO(pdf_bytes([self.row]))).pages[0]
-        self.assertNotIn('桂圆抱莲子',page.extract_text())
+        self.assertNotIn('桂圓抱蓮子',page.extract_text())
         self.assertNotIn('OLD TEXT IGNORED',page.extract_text())
         self.assertEqual(len(page.images),1)
         self.row['Prop65']='NO'
