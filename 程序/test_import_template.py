@@ -63,8 +63,10 @@ class ImportTemplateTests(unittest.TestCase):
         expected=template_fields()
         self.assertEqual(list(self.columns(sheet)),expected)
         self.assertTrue(all(' / ' in str(cell.value) for cell in sheet[1]))
-        for obsolete in ('IsDemo','AddedSugars_g','AddedSugars_g_DV','ChinaAddedSugars_g_100g','Prop65Text'):
+        for obsolete in ('IsDemo','Prop65Text'):
             self.assertNotIn(obsolete,expected)
+        for added_sugar_field in ('AddedSugars_g','AddedSugars_g_DV','ChinaAddedSugars_g_100g'):
+            self.assertIn(added_sugar_field,expected)
         self.assertTrue(all(cell.font.color.rgb[-6:]=='C62828' for cell in sheet[2]))
         self.assertEqual(sheet.cell(2,expected.index('NetWeight')+1).value,60)
         self.assertEqual(sheet.cell(2,expected.index('ShelfLife')+1).value,6)

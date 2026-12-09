@@ -163,7 +163,7 @@ class ReadableLayoutTests(unittest.TestCase):
                     if reference:self.assertIn(dv_text(component,key),compact(by_key[prefix+key+'_DV']))
                 self.assertEqual(compact(by_key[prefix+'NutritionFootnote']),compact(NUTRITION_FOOTNOTE))
                 self.assertEqual(compact(by_key[prefix+'NutritionTitle']),compact('Nutrition Facts'))
-            self.assertNotIn('Added Sugars',''.join(by_key.values()))
+            self.assertIn('Added Sugars',''.join(by_key.values()))
             self.assertNotIn(row['DataNote'],''.join(by_key.values()))
 
     def test_80mm_full_data_and_eight_components_fail_without_pagination(self):

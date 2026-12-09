@@ -6,7 +6,7 @@ import json
 from openpyxl import load_workbook, Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.worksheet.datavalidation import DataValidation
-from schema import (FIELDS, REQUIRED, FLAGS, CHINA_MAP, HIDDEN_FIELDS, SAMPLE, InputError, normalize,
+from schema import (FIELDS, REQUIRED, FLAGS, CHINA_MAP, HIDDEN_FIELDS, ACTIVE_NUTRIENTS, SAMPLE, InputError, normalize,
                     COMPONENT_FIELDS, MODE_PLACEMENT_FIELDS, normalize_components, EDITOR_CHOICES)
 
 # Keep legacy fields readable, while current exports use bilingual headings.
@@ -74,6 +74,7 @@ HEADER_ALIASES = {
     '总碳水化合物':'TotalCarbohydrate_g', '碳水化合物':'TotalCarbohydrate_g', 'total carbohydrate':'TotalCarbohydrate_g', 'carbs':'TotalCarbohydrate_g',
     '膳食纤维':'DietaryFiber_g', 'dietary fiber':'DietaryFiber_g', 'fiber':'DietaryFiber_g',
     '总糖':'TotalSugars_g', '糖':'TotalSugars_g', 'total sugars':'TotalSugars_g', 'sugars':'TotalSugars_g',
+    '添加糖':'AddedSugars_g', 'added sugars':'AddedSugars_g', 'added sugar':'AddedSugars_g', 'includes added sugars':'AddedSugars_g',
     '蛋白质':'Protein_g', '蛋白':'Protein_g', 'protein':'Protein_g',
     '维生素d':'VitaminD_mcg', 'vitamin d':'VitaminD_mcg',
     '钙':'Calcium_mg', 'calcium':'Calcium_mg',
@@ -309,7 +310,7 @@ def export_import_template():
     ]:instructions.append(item)
 
     descriptions=wb.create_sheet('Fields');descriptions.append(['英文字段','中文说明','填写要求','填写方法'])
-    nutrient_keys={key for key in REQUIRED if key.endswith(('_g','_mg','_mcg')) or key=='Calories'}
+    nutrient_keys={key for key,_,_,_ in ACTIVE_NUTRIENTS}
     for key in fields:
         requirement='表头需保留，数值可留空（按0）' if key in nutrient_keys else '必填' if key in REQUIRED else '可选'
         help_text=''

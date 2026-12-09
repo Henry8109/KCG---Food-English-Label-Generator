@@ -326,5 +326,33 @@ class UsSoftWarningsTests(unittest.TestCase):
                 self.assertTrue(any('异常偏长' in msg for msg in warns))
 
 
+        row = make_single_product(mode='standard', w=100, h=100)
+        row['AddedSugars_g'] = 5.0
+        row['TotalSugars_g'] = 3.0
+        _, warns = layout_pages(row)
+        self.assertTrue(any('添加糖' in msg for msg in warns))
+
+    def test_about_servings_and_added_sugars_across_all_three_single_templates(self):
+        for mode, w, h, expected_added in (
+            ('standard', 100, 100, 'Includes 2.0g Added Sugars'),
+            ('tabular', 120, 60, 'Includes 2.0g Added Sugars'),
+            ('dual_column', 100, 120, 'Incl. Added Sugars'),
+        ):
+            with self.subTest(mode=mode):
+                row = make_single_product(mode=mode, w=w, h=h, servings='About 4', serving_size='25g', net_weight='100g')
+                row['AddedSugars_g'] = 2.0
+                svg, _ = svg_text(row)
+                plain = re.sub(r'<[^>]+>', '', svg)
+                self.assertIn('About 4 servings per container', plain)
+                self.assertNotIn('About About', plain)
+                self.assertIn(expected_added, plain)
+                self.assertIn('data-field="AddedSugars_g"', svg)
+                self.assertIn('data-field="AddedSugars_g_DV"', svg)
+                if mode == 'dual_column':
+                    # 'About 4' still multiplies per-container calories accurately (130 * 4 = 520) and AddedSugars (2.0 * 4 = 8.0g)
+                    self.assertIn('520', plain)
+                    self.assertIn('8.0g', plain)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -8,7 +8,8 @@ import re
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
-from schema import normalize, flag, fmt, round_nutrient, nutrient_text, dv_text, InputError, PROP65_ASPECT, ACTIVE_NUTRIENTS
+from schema import (normalize, flag, fmt, round_nutrient, nutrient_text, dv_text, InputError,
+                    PROP65_ASPECT, ACTIVE_NUTRIENTS, parse_servings_number, servings_line_text)
 from reportlab.lib.utils import ImageReader
 try:
     import zhconv
@@ -175,8 +176,7 @@ def _combo_nutrition(component,styles,x,top,w,h,factor):
             if index<len(lines)-1:y+=size*1.3
         return size,first
     line_text('NutritionTitle',[('Nutrition Facts',True)],15.3);y+=max(.6,3.5*unit)
-    servings=component['ServingsPerContainer']
-    line_text('ServingsPerContainer',[(f"{servings} serving{'s' if servings!='1' else ''} per container",False)],7)
+    line_text('ServingsPerContainer',[(servings_line_text(component['ServingsPerContainer']),False)],7)
     y+=max(.6,3.5*unit)
     size,first=line_text('ServingSize',[('Serving size',True)],8,inner*.64)
     serving=component['ServingSize'];bold=styles.get('ServingSize',{}).get('bold',True)
@@ -190,10 +190,10 @@ def _combo_nutrition(component,styles,x,top,w,h,factor):
     thickness=max(72/300,3.5*unit)
     y+=max(1,size*.25+.6+thickness/2);panel.line(a,y,b,y,thickness);y+=thickness/2+max(.7,4*unit)
     line_text('DailyValueHeader',[('% Daily Value*',True)],6.4,right=True);y+=max(.6,4*unit)
-    rows=[('Total Fat','TotalFat_g','g',True,0),('Saturated Fat','SaturatedFat_g','g',False,5),('Trans Fat','TransFat_g','g',False,5),('Cholesterol','Cholesterol_mg','mg',True,0),('Sodium','Sodium_mg','mg',True,0),('Total Carbohydrate','TotalCarbohydrate_g','g',True,0),('Dietary Fiber','DietaryFiber_g','g',False,5),('Total Sugars','TotalSugars_g','g',False,5),('Protein','Protein_g','g',True,0),('Vitamin D','VitaminD_mcg','mcg',False,0),('Calcium','Calcium_mg','mg',False,0),('Iron','Iron_mg','mg',False,0),('Potassium','Potassium_mg','mg',False,0)]
+    rows=[('Total Fat','TotalFat_g','g',True,0),('Saturated Fat','SaturatedFat_g','g',False,5),('Trans Fat','TransFat_g','g',False,5),('Cholesterol','Cholesterol_mg','mg',True,0),('Sodium','Sodium_mg','mg',True,0),('Total Carbohydrate','TotalCarbohydrate_g','g',True,0),('Dietary Fiber','DietaryFiber_g','g',False,5),('Total Sugars','TotalSugars_g','g',False,5),('Added Sugars','AddedSugars_g','g',False,10),('Protein','Protein_g','g',True,0),('Vitamin D','VitaminD_mcg','mcg',False,0),('Calcium','Calcium_mg','mg',False,0),('Iron','Iron_mg','mg',False,0),('Potassium','Potassium_mg','mg',False,0)]
     for name,key,unit_name,bold,indent in rows:
         indent*=unit
-        runs=[(name+' ',bold),(nutrient_text(component[key],key)+unit_name,False)]
+        runs=[(f"Includes {nutrient_text(component[key],key)}{unit_name} Added Sugars",False)] if key=='AddedSugars_g' else [(name+' ',bold),(nutrient_text(component[key],key)+unit_name,False)]
         dv=dv_text(component,key)
         default=6.5 if key in ('VitaminD_mcg','Calcium_mg','Iron_mg','Potassium_mg') else 6.8
         runs,size,family,mode=_styled_runs(styles,key,runs,default*base,inner-indent)
@@ -264,6 +264,8 @@ def combo_layout(d):
             warnings.append(component['ComponentName']+'：请核对脂肪分项，合计高于总脂肪。')
         if component['TotalSugars_g']>component['TotalCarbohydrate_g']:
             warnings.append(component['ComponentName']+'：请核对糖和碳水化合物数据。')
+        if component['AddedSugars_g']>component['TotalSugars_g']:
+            warnings.append(component['ComponentName']+'：请核对添加糖和总糖数据。')
     if flag(d['AllergenEnabled']):
         for label,key in [('Contains: ','Contains'),('May contain: ','MayContain'),('','AllergenCustomText')]:
             if d[key]:add(key,[(label,True),(d[key],True)])
@@ -401,8 +403,11 @@ _FDA_ALLERGEN_PATTERNS=[
 
 
 def _parse_weight_unit(text):
-    m=re.search(r'(\d+(?:\.\d+)?)\s*(g|ml)\b',str(text or ''),re.I)
-    return (float(m.group(1)),m.group(2).lower()) if m else None
+    raw=str(text or '')
+    m=re.search(r'(\d+(?:\.\d+)?)\s*(g|ml)\b',raw,re.I)
+    if m:return (float(m.group(1)),m.group(2).lower())
+    m_oz=re.search(r'(\d+(?:\.\d+)?)\s*oz\b',raw,re.I)
+    return (float(m_oz.group(1))*28.3495,'g') if m_oz else None
 
 
 def _soft_warnings(d,components=None):
@@ -417,10 +422,7 @@ def _soft_warnings(d,components=None):
             warns.append('请核对热量数值（>900 kcal），疑似未将每100g千焦(kJ)换算为千卡(kcal)。')
     # 2. NetWeight vs Servings * ServingSize (single) or sum of components (combo)
     if components is None:
-        try:
-            servings=float(str(d.get('ServingsPerContainer','')).strip())
-        except (TypeError,ValueError):
-            servings=0.0
+        servings=parse_servings_number(d.get('ServingsPerContainer')) or 0.0
         if servings>0:
             net_p=_parse_weight_unit(d.get('NetWeight'))
             srv_p=_parse_weight_unit(d.get('ServingSize'))
@@ -470,6 +472,7 @@ def layout(row):
         pages,warnings=_single_dual_column_pages(d);return pages[0],warnings
     if d['SaturatedFat_g']+d['TransFat_g']>d['TotalFat_g']+.11:warnings.append('请核对脂肪分项：合计高于总脂肪。')
     if d['TotalSugars_g']>d['TotalCarbohydrate_g']:warnings.append('请核对糖和碳水化合物数据。')
+    if d['AddedSugars_g']>d['TotalSugars_g']:warnings.append('请核对添加糖和总糖数据。')
     scale=min(d['LabelWidth_mm'],d['LabelHeight_mm'])/100
     ox=(d['LabelWidth_mm']-100*scale)*MM/2;oy=(d['LabelHeight_mm']-100*scale)*MM/2
     styles=json.loads(d['TextStyles'])
@@ -523,10 +526,10 @@ def layout(row):
         y=out.paragraph(left,y,runs,size*selected,lw,lead*selected)+gap
     def nutrition(factor):
         panel=Drawing(); panel.field='NutritionTitle'
-        x=56*MM;top=5*MM;w=38*MM;h=92*MM;pad=3.2
+        x=56*MM;top=4.5*MM;w=38*MM;h=93*MM;pad=3.2
         a=x+pad;b=x+w-pad;inner=b-a
         panel.rect(x,top,w,h)
-        y=top+4
+        y=top+3.2
         def line_text(key,runs,default_size,available=None,right=None):
             nonlocal y
             runs,size,family,mode=style(key,default_size,runs,available or inner)
@@ -549,20 +552,20 @@ def layout(row):
             return size,first
         title_size=15.3
         while width('Nutrition Facts',title_size,True)>inner:title_size-=.1
-        line_text('NutritionTitle',[('Nutrition Facts',True)],title_size);y+=3.5
-        serving=f"{d['ServingsPerContainer']} serving{'s' if d['ServingsPerContainer']!='1' else ''} per container"
-        line_text('ServingsPerContainer',[(serving,False)],7);y+=3.5
+        line_text('NutritionTitle',[('Nutrition Facts',True)],title_size);y+=2.5
+        serving=servings_line_text(d['ServingsPerContainer'])
+        line_text('ServingsPerContainer',[(serving,False)],7);y+=2.5
         size,first=line_text('ServingSize',[('Serving size',True)],8,inner*.65)
         panel.text(b,first,d['ServingSize'],min(size,inner*.32/max(width(d['ServingSize'],1,True,panel.family),.01)),styles.get('ServingSize',{}).get('bold',True),'right')
-        y+=7;panel.line(a,y,b,y,5);y+=5
-        line_text('Calories',[('Amount per serving',True)],6);y+=3
+        y+=5.8;panel.line(a,y,b,y,5);y+=4.2
+        line_text('Calories',[('Amount per serving',True)],6);y+=2.4
         size,first=line_text('Calories',[('Calories',True)],16,inner*.65)
         panel.text(b,first,nutrient_text(d['Calories'],'Calories'),min(size*19/16,inner*.34/max(width(nutrient_text(d['Calories'],'Calories'),1,True,panel.family),.01)),styles.get('Calories',{}).get('bold',True),'right')
-        y+=7;panel.line(a,y,b,y,3.5);y+=4
-        line_text('DailyValueHeader',[('% Daily Value*',True)],6.4,right=True);y+=4
-        rows=[('Total Fat','TotalFat_g','g',True,0),('Saturated Fat','SaturatedFat_g','g',False,5),('Trans Fat','TransFat_g','g',False,5),('Cholesterol','Cholesterol_mg','mg',True,0),('Sodium','Sodium_mg','mg',True,0),('Total Carbohydrate','TotalCarbohydrate_g','g',True,0),('Dietary Fiber','DietaryFiber_g','g',False,5),('Total Sugars','TotalSugars_g','g',False,5),('Protein','Protein_g','g',True,0),('Vitamin D','VitaminD_mcg','mcg',False,0),('Calcium','Calcium_mg','mg',False,0),('Iron','Iron_mg','mg',False,0),('Potassium','Potassium_mg','mg',False,0)]
+        y+=5.8;panel.line(a,y,b,y,3.5);y+=3.2
+        line_text('DailyValueHeader',[('% Daily Value*',True)],6.4,right=True);y+=3.0
+        rows=[('Total Fat','TotalFat_g','g',True,0),('Saturated Fat','SaturatedFat_g','g',False,5),('Trans Fat','TransFat_g','g',False,5),('Cholesterol','Cholesterol_mg','mg',True,0),('Sodium','Sodium_mg','mg',True,0),('Total Carbohydrate','TotalCarbohydrate_g','g',True,0),('Dietary Fiber','DietaryFiber_g','g',False,5),('Total Sugars','TotalSugars_g','g',False,5),('Added Sugars','AddedSugars_g','g',False,10),('Protein','Protein_g','g',True,0),('Vitamin D','VitaminD_mcg','mcg',False,0),('Calcium','Calcium_mg','mg',False,0),('Iron','Iron_mg','mg',False,0),('Potassium','Potassium_mg','mg',False,0)]
         for name,key,unit,bold,indent in rows:
-            runs=[(name+' ',bold),(nutrient_text(d[key],key)+unit,False)];dv=dv_text(d,key)
+            runs=[(f"Includes {nutrient_text(d[key],key)}{unit} Added Sugars",False)] if key=='AddedSugars_g' else [(name+' ',bold),(nutrient_text(d[key],key)+unit,False)];dv=dv_text(d,key)
             default=6.5 if key in ('VitaminD_mcg','Calcium_mg','Iron_mg','Potassium_mg') else 6.8
             runs,size,family,mode=style(key,default,runs,inner-indent)
             size*=factor
@@ -690,8 +693,8 @@ def _readable_metrics(line):
     return ascent,descent
 
 
-def _readable_line_height(line):
-    return sum(_readable_metrics(line))+.4
+def _readable_line_height(line,gap=.4):
+    return sum(_readable_metrics(line))+gap
 
 
 def _readable_draw_line(drawing,x,top,line):
@@ -702,11 +705,11 @@ def _readable_draw_line(drawing,x,top,line):
         drawing.text(x,baseline,text,size,bold);x+=width(text,size,bold,family)
 
 
-def _readable_paragraphs(paragraphs,x,top,w,paragraph_gap=.35):
+def _readable_paragraphs(paragraphs,x,top,w,paragraph_gap=.35,line_gap=.15):
     drawing=Drawing();y=top
     for runs in paragraphs:
         for line in _readable_lines(runs,w):
-            _readable_draw_line(drawing,x,y,line);y+=_readable_line_height(line)
+            _readable_draw_line(drawing,x,y,line);y+=_readable_line_height(line,line_gap)
         y+=paragraph_gap
     return drawing,max(0,y-top-paragraph_gap)
 
@@ -746,24 +749,23 @@ def _readable_common_paragraphs(d,components,styles,body_size=6):
 
 def _readable_independent(component,x,top,w,body_size=6):
     """Each package retains its own complete and independently bordered table."""
-    drawing=Drawing();pad=.75;y=top+pad;inner=w-2*pad
+    drawing=Drawing();pad=.5;y=top+pad;inner=w-2*pad
     if inner<16*MM:raise InputError('独立营养表列宽不足，请增大单张标签宽度；不会合并表、分页或缩小文字到6pt以下')
     styles=json.loads(component['TextStyles']);prefix='Components.'+component['id']+'.'
     def runs(text,key,size=None,bold=False):
         return [_readable_run(text,prefix+key,styles,body_size if size is None else size,bold)]
-    def textline(items):
+    def textline(items,line_gap=.4):
         nonlocal y
         for line in _readable_lines(items,inner):
-            _readable_draw_line(drawing,x+pad,y,line);y+=_readable_line_height(line)
+            _readable_draw_line(drawing,x+pad,y,line);y+=_readable_line_height(line,line_gap)
     def divider(thickness=.24):
         nonlocal y
         thickness=max(72/300,thickness)
         # The previous line height already provides .4pt below its glyph box.
         drawing.line(x+pad,y+thickness/2,x+w-pad,y+thickness/2,thickness);y+=thickness+.4
-    textline(runs(component['ComponentName'],'ComponentName',bold=True))
-    textline(runs('Nutrition Facts','NutritionTitle',7.5,True))
-    serving=component['ServingsPerContainer'];noun='serving' if serving=='1' else 'servings'
-    textline(runs(serving+' '+noun+' per container','ServingsPerContainer'))
+    textline(runs(component['ComponentName'],'ComponentName',bold=True),.15)
+    textline(runs('Nutrition Facts','NutritionTitle',6.8,True),.15)
+    textline(runs(servings_line_text(component['ServingsPerContainer']),'ServingsPerContainer'),.15)
     textline(runs('Serving size '+component['ServingSize'],'ServingSize',bold=True))
     divider(.75)
     left=runs('Amount per serving','DailyValueHeader')
@@ -772,15 +774,18 @@ def _readable_independent(component,x,top,w,body_size=6):
     if lw+rw+1.5<=inner:
         line=_readable_lines(left,inner)[0]
         _readable_draw_line(drawing,x+pad,y,line)
-        _readable_draw_line(drawing,x+w-pad-rw,y,_readable_lines(right,inner)[0]);y+=max(_readable_line_height(line),_readable_line_height(_readable_lines(right,inner)[0]))
-    else:textline(left);textline(right)
+        _readable_draw_line(drawing,x+w-pad-rw,y,_readable_lines(right,inner)[0]);y+=max(_readable_line_height(line,.15),_readable_line_height(_readable_lines(right,inner)[0],.15))
+    else:textline(left,.15);textline(right,.15)
     # Every amount and DV keeps the compound editor field for this package.
-    calories=runs('Calories ','Calories',7.5,True)+runs(nutrient_text(component['Calories'],'Calories'),'Calories',7.5,True)
+    calories=runs('Calories ','Calories',6.8,True)+runs(nutrient_text(component['Calories'],'Calories'),'Calories',6.8,True)
     textline(calories);divider(.75)
     major={'TotalFat_g','Cholesterol_mg','Sodium_mg','TotalCarbohydrate_g','Protein_g'}
     for key,name,unit,reference in ACTIVE_NUTRIENTS:
         if key=='Calories':continue
-        items=runs(name+' ',key,bold=key in major)+runs(nutrient_text(component[key],key)+unit,key)
+        if key=='AddedSugars_g':
+            items=runs(f"Incl. {nutrient_text(component[key],key)}{unit} Added Sugars",key)
+        else:
+            items=runs(name+' ',key,bold=key in major)+runs(nutrient_text(component[key],key)+unit,key)
         dv=dv_text(component,key)
         dvitems=[]
         if dv:
@@ -799,10 +804,10 @@ def _readable_independent(component,x,top,w,body_size=6):
                 _readable_draw_line(drawing,x+w-pad-right_w,y,extra[0])
             y+=max(_readable_line_height(line),_readable_line_height(extra[0]) if extra else 0)
         divider(.75 if key=='Protein_g' else .24)
-    textline(runs(NUTRITION_FOOTNOTE,'NutritionFootnote'))
-    # Last line already ends with .4pt of clearance. A half-border width
+    textline(runs(NUTRITION_FOOTNOTE,'NutritionFootnote'),.1)
+    # Last line already ends with clearance. A half-border width
     # preserves that gap without adding a second block of footer whitespace.
-    y+=.35;drawing.rect(x,top,w,y-top)
+    y+=.2;drawing.rect(x,top,w,y-top)
     return drawing,y-top
 
 
@@ -845,11 +850,11 @@ def _readable_panel_band(components,x,top,w,body_size,height_budget):
 
 def _readable_prop65(x,top,w,body_size=6):
     """Retype the supplied warning as vectors, with its complete original text."""
-    drawing=Drawing();pad=2.0;y=top+pad;inner=w-2*pad
+    drawing=Drawing();pad=1.0;y=top+pad;inner=w-2*pad
     def paragraph(runs):
         nonlocal y
         for line in _readable_lines(runs,inner):
-            _readable_draw_line(drawing,x+pad,y,line);y+=_readable_line_height(line)
+            _readable_draw_line(drawing,x+pad,y,line);y+=_readable_line_height(line,.12)
     paragraph([_readable_run('CALIFORNIA PROPOSITION','Prop65',{},body_size,True)])
     text='65 WARNING';size=body_size;icon_w=7;icon_h=6.3
     text_w=width(text,size,True,'narrow')
@@ -864,9 +869,9 @@ def _readable_prop65(x,top,w,body_size=6):
     triangle(x+pad)
     _readable_draw_line(drawing,x+pad+icon_w+3,y,[(text,True,size,'narrow','Prop65',False)])
     triangle(x+pad+icon_w+6+text_w)
-    y+=max(_readable_line_height([(text,True,size,'narrow','Prop65',False)]),icon_h)+.4
+    y+=max(_readable_line_height([(text,True,size,'narrow','Prop65',False)],.12),icon_h)+.15
     paragraph([_readable_run('WARNING: ','Prop65',{},body_size,True),_readable_run(PROP65_VECTOR_TEXT,'Prop65',{},body_size)])
-    y+=.3
+    y+=.1
     paragraph([_readable_run('For more information: www.P65Warnings.ca.gov','Prop65',{},body_size)])
     y+=pad;drawing.rect(x,top,w,y-top)
     return drawing,y-top
@@ -879,9 +884,9 @@ def _readable_single(d,body_size,cols=4):
     # half of it so all printed ink retains a true 2mm page margin.
     page_w=d['LabelWidth_mm']*MM;page_h=d['LabelHeight_mm']*MM;margin=READABLE_INK_MARGIN_MM*MM+.35;usable=page_w-2*margin
     drawing=Drawing();drawing.netweight=d['NetWeight']
-    headers=[_readable_run(d['ProductName']+' '+d['NetWeight'],'ProductName',styles,7.5,True)]
+    headers=[_readable_run(d['ProductName']+' '+d['NetWeight'],'ProductName',styles,6.5,True)]
     if flag(d['ChineseNameEnabled']) and d['ChineseName']:
-        headers.append(_readable_run('   '+d['ChineseName']+' '+d['NetWeight'],'ChineseName',styles,7.5,True))
+        headers.append(_readable_run('   '+d['ChineseName']+' '+d['NetWeight'],'ChineseName',styles,6.5,True))
     titles,title_h=_readable_paragraphs([headers],margin,margin,usable,0)
     drawing.ops.extend(titles.ops);y=margin+title_h
     ingredients,metadata=_readable_common_paragraphs(d,components,styles,body_size)
@@ -1000,8 +1005,9 @@ def _aggregate_table_band(group,d,styles,x,top,w,body_size,show_title=True,show_
         meta_size=body_size*.92
         if uniform_serving:
             srv,ssz=group[0]['ServingsPerContainer'],group[0]['ServingSize']
-            noun='serving' if srv=='1' else 'servings'
-            line1=f'{n} assorted packs ({srv} {noun} per pack)' if n>1 else f'{srv} {noun} per container'
+            num_str=re.sub(r'^about\s+','',str(srv or '').strip(),flags=re.I).strip()
+            noun='serving' if num_str=='1' else 'servings'
+            line1=f'{n} assorted packs (About {num_str} {noun} per pack)' if n>1 else servings_line_text(srv)
             line2=f'Serving size: {ssz}'
         else:
             line1=f'{n} assorted packs'
@@ -1110,16 +1116,19 @@ def _aggregate_table_band(group,d,styles,x,top,w,body_size,show_title=True,show_
     # Nutrient rows
     major={'TotalFat_g','Cholesterol_mg','Sodium_mg','TotalCarbohydrate_g','Protein_g'}
     indented={'SaturatedFat_g','TransFat_g','DietaryFiber_g','TotalSugars_g'}
+    double_indented={'AddedSugars_g'}
     val_size=body_size*.92
     for key,name,unit,_ in ACTIVE_NUTRIENTS:
         if key=='Calories':continue
-        is_major=key in major;indent=4.2*scale if key in indented else 0
-        lbl_size=_aggregate_fit_size(name,body_size*.95,is_major,'narrow',name_w-indent-1.4)
-        l_asc,l_desc=pdfmetrics.getAscentDescent(font_for(name,is_major,'narrow'),lbl_size)
+        is_major=key in major
+        indent=7.6*scale if key in double_indented else (4.2*scale if key in indented else 0)
+        display_name='Incl. Added Sugars' if key=='AddedSugars_g' else name
+        lbl_size=_aggregate_fit_size(display_name,body_size*.95,is_major,'narrow',name_w-indent-1.4)
+        l_asc,l_desc=pdfmetrics.getAscentDescent(font_for(display_name,is_major,'narrow'),lbl_size)
         r_h=l_asc+abs(l_desc)
         base_y=y+l_asc
         drawing.field=key;drawing.family='narrow'
-        drawing.text(a+indent,base_y,name,lbl_size,is_major)
+        drawing.text(a+indent,base_y,display_name,lbl_size,is_major)
         for idx,c in enumerate(group):
             prefix='Components.'+c['id']+'.'
             amt_str=nutrient_text(c[key],key)+unit
@@ -1428,8 +1437,7 @@ def _single_tabular_nf(d,styles,x,top,w,body_size):
         asc,desc=pdfmetrics.getAscentDescent(font_for('Nutrition Facts',True,t_fam),t_sz)
         drawing.field='NutritionTitle';drawing.family=t_fam
         drawing.text(c1_x,y1+asc,'Nutrition Facts',t_sz,True);y1+=asc+abs(desc)+.6
-    srv=d['ServingsPerContainer'];noun='serving' if srv=='1' else 'servings'
-    s_draw,s_h=_aggregate_paragraphs([[_aggregate_run(f'{srv} {noun} per container','ServingsPerContainer',styles,body_size*.85,False,'narrow')]],c1_x,y1,w1,0)
+    s_draw,s_h=_aggregate_paragraphs([[_aggregate_run(servings_line_text(d['ServingsPerContainer']),'ServingsPerContainer',styles,body_size*.85,False,'narrow')]],c1_x,y1,w1,0)
     drawing.ops.extend(s_draw.ops);y1+=s_h+.4
     sz_draw,sz_h=_aggregate_paragraphs([[_aggregate_run('Serving size '+d['ServingSize'],'ServingSize',styles,body_size*.88,True,'narrow')]],c1_x,y1,w1,0)
     drawing.ops.extend(sz_draw.ops);y1+=sz_h+.6
@@ -1468,19 +1476,27 @@ def _single_tabular_nf(d,styles,x,top,w,body_size):
 
     def draw_nutrient_rows(rows,cx,cr,cw,cy,final_thick=False):
         for idx,(name,key,unit,is_major,ind) in enumerate(rows):
-            indent=3.5*scale if ind else 0
+            indent=6.2*scale if ind==2 else (3.5*scale if ind else 0)
             dv=dv_text(d,key)
             dv_sz=body_size*.88
             dv_w=width(dv,dv_sz,True,'narrow')+1.6 if dv else 0
             avail=cw-indent-dv_w
             amt_str=nutrient_text(d[key],key)+unit
-            full_txt=name+' '+amt_str
-            r_sz=_aggregate_fit_size(full_txt,body_size*.90,is_major,'narrow',avail,floor=2.8)
-            asc,desc=pdfmetrics.getAscentDescent(font_for(name,is_major,'narrow'),r_sz)
-            base=cy+asc
-            drawing.field=key;drawing.family='narrow'
-            drawing.text(cx+indent,base,name+' ',r_sz,is_major)
-            drawing.text(cx+indent+width(name+' ',r_sz,is_major,'narrow'),base,amt_str,r_sz,False)
+            if key=='AddedSugars_g':
+                full_txt=f'Includes {amt_str} Added Sugars'
+                r_sz=_aggregate_fit_size(full_txt,body_size*.90,False,'narrow',avail,floor=2.8)
+                asc,desc=pdfmetrics.getAscentDescent(font_for(full_txt,False,'narrow'),r_sz)
+                base=cy+asc
+                drawing.field=key;drawing.family='narrow'
+                drawing.text(cx+indent,base,full_txt,r_sz,False)
+            else:
+                full_txt=name+' '+amt_str
+                r_sz=_aggregate_fit_size(full_txt,body_size*.90,is_major,'narrow',avail,floor=2.8)
+                asc,desc=pdfmetrics.getAscentDescent(font_for(name,is_major,'narrow'),r_sz)
+                base=cy+asc
+                drawing.field=key;drawing.family='narrow'
+                drawing.text(cx+indent,base,name+' ',r_sz,is_major)
+                drawing.text(cx+indent+width(name+' ',r_sz,is_major,'narrow'),base,amt_str,r_sz,False)
             if dv:
                 drawing.field=key+'_DV' if key+'_DV' in d else key
                 drawing.text(cr,base,dv,min(dv_sz,r_sz),True,'right')
@@ -1504,7 +1520,8 @@ def _single_tabular_nf(d,styles,x,top,w,body_size):
     # Column 3: Total Carb -> Protein + Thick bar + Compact minerals + Compact %DV footnote
     y3=draw_col_header(c3_x,c3_r,w3,top+pad)
     col3_rows=[('Total Carbohydrate','TotalCarbohydrate_g','g',True,0),('Dietary Fiber','DietaryFiber_g','g',False,1),
-               ('Total Sugars','TotalSugars_g','g',False,1),('Protein','Protein_g','g',True,0)]
+               ('Total Sugars','TotalSugars_g','g',False,1),('Added Sugars','AddedSugars_g','g',False,2),
+               ('Protein','Protein_g','g',True,0)]
     y3=draw_nutrient_rows(col3_rows,c3_x,c3_r,w3,y3,final_thick=True)
     min_sz=max(2.8,body_size*.78)
     min_runs=[]
@@ -1605,6 +1622,7 @@ def _single_tabular_pages(d):
             warnings=[f"FDA 横版单品模板：1 张 {fmt(d['LabelWidth_mm'])}×{fmt(d['LabelHeight_mm'])} mm 标签；自适应正文 {fmt(body_size)}pt，最小文字 {fmt(actual)}pt。"]
             if d['SaturatedFat_g']+d['TransFat_g']>d['TotalFat_g']+.11:warnings.append('请核对脂肪分项：合计高于总脂肪。')
             if d['TotalSugars_g']>d['TotalCarbohydrate_g']:warnings.append('请核对糖和碳水化合物数据。')
+            if d['AddedSugars_g']>d['TotalSugars_g']:warnings.append('请核对添加糖和总糖数据。')
             if actual<5:warnings.append(f'当前最小文字为 {actual:.2f} pt；300 dpi 打印时需试印确认，或增大标签尺寸。')
             if flag(d['Prop65']):warnings.append('完整Prop65文字采用矢量警示框自动排版；原版图片的位置与大小仍保留。')
             warnings.extend(_soft_warnings(d))
@@ -1632,8 +1650,7 @@ def _single_dual_nf(d,styles,x,top,w,body_size,mult):
     drawing.line(a,y+t_thin/2,b,y+t_thin/2,t_thin);y+=t_thin+.45
 
     # Servings & Serving size
-    srv=d['ServingsPerContainer'];noun='serving' if srv=='1' else 'servings'
-    srv_txt=f'{srv} {noun} per container'
+    srv_txt=servings_line_text(d['ServingsPerContainer'])
     s_sz=_aggregate_fit_size(srv_txt,body_size*.92,False,'narrow',inner,floor=3.4)
     s_asc,s_desc=pdfmetrics.getAscentDescent(font_for(srv_txt,False,'narrow'),s_sz)
     drawing.field='ServingsPerContainer';drawing.family='narrow'
@@ -1705,15 +1722,18 @@ def _single_dual_nf(d,styles,x,top,w,body_size,mult):
     # Nutrient rows
     major={'TotalFat_g','Cholesterol_mg','Sodium_mg','TotalCarbohydrate_g','Protein_g'}
     indented={'SaturatedFat_g','TransFat_g','DietaryFiber_g','TotalSugars_g'}
+    double_indented={'AddedSugars_g'}
     val_sz=body_size*.88;v_end_y=y
     for key,name,unit,_ in ACTIVE_NUTRIENTS:
         if key=='Calories':continue
-        is_major=key in major;indent=3.6*scale if key in indented else 0
-        lbl_sz=_aggregate_fit_size(name,body_size*.90,is_major,'narrow',name_w-indent-1.2,floor=3.0)
-        l_asc,l_desc=pdfmetrics.getAscentDescent(font_for(name,is_major,'narrow'),lbl_sz)
+        is_major=key in major
+        indent=6.4*scale if key in double_indented else (3.6*scale if key in indented else 0)
+        display_name='Incl. Added Sugars' if key=='AddedSugars_g' else name
+        lbl_sz=_aggregate_fit_size(display_name,body_size*.90,is_major,'narrow',name_w-indent-1.2,floor=3.0)
+        l_asc,l_desc=pdfmetrics.getAscentDescent(font_for(display_name,is_major,'narrow'),lbl_sz)
         r_h=l_asc+abs(l_desc);base_y=y+l_asc
         drawing.field=key;drawing.family='narrow'
-        drawing.text(a+indent,base_y,name,lbl_sz,is_major)
+        drawing.text(a+indent,base_y,display_name,lbl_sz,is_major)
         # Per serving
         amt1=nutrient_text(d[key],key)+unit
         a1_sz=_aggregate_fit_size(amt1,val_sz,False,'narrow',amt1_r-(c1_x+.7),floor=3.0)
@@ -1807,11 +1827,7 @@ def _single_dual_column_single(d,body_size,mult):
 
 
 def _single_dual_column_pages(d):
-    try:
-        _sv=float(str(d.get('ServingsPerContainer','')).strip())
-        mult=_sv if _sv>0 else 1.0
-    except (TypeError,ValueError):
-        mult=1.0
+    mult=parse_servings_number(d.get('ServingsPerContainer')) or 1.0
     min_side=min(d['LabelWidth_mm'],d['LabelHeight_mm'])
     if min_side>=120:sizes=(8.0,7.5,7.0,6.5,6.0,5.6,5.2,4.8,4.4,4.0,3.6)
     elif min_side>=90:sizes=(7.0,6.5,6.0,5.6,5.2,4.8,4.4,4.0,3.6,3.3)
@@ -1827,6 +1843,7 @@ def _single_dual_column_pages(d):
             if mult<=1:warnings.append('双列营养表通常用于每包多份包装，当前每包装份数为 1。')
             if d['SaturatedFat_g']+d['TransFat_g']>d['TotalFat_g']+.11:warnings.append('请核对脂肪分项：合计高于总脂肪。')
             if d['TotalSugars_g']>d['TotalCarbohydrate_g']:warnings.append('请核对糖和碳水化合物数据。')
+            if d['AddedSugars_g']>d['TotalSugars_g']:warnings.append('请核对添加糖和总糖数据。')
             if actual<5:warnings.append(f'当前最小文字为 {actual:.2f} pt；300 dpi 打印时需试印确认，或增大标签尺寸。')
             if flag(d['Prop65']):warnings.append('完整Prop65文字采用矢量警示框自动排版；原版图片的位置与大小仍保留。')
             warnings.extend(_soft_warnings(d))

@@ -46,7 +46,7 @@ class ComboLayoutTests(unittest.TestCase):
             svg,_=svg_text(row)
             self.assertIn('data-field="Components.vinegar.Ingredients"',svg)
             self.assertIn('data-field="Components.oil.ComponentName"',svg)
-            self.assertNotIn('Added Sugars',svg)
+            self.assertIn('Added Sugars',svg)
             self.assertNotIn(row['DataNote'],svg)
 
     def test_fixed_four_columns_aligned_and_nonoverlapping(self):

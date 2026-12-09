@@ -92,6 +92,7 @@ const SHORT_LABELS = {
   TotalCarbohydrate_g: '总碳水',
   DietaryFiber_g: '膳食纤维',
   TotalSugars_g: '总糖',
+  AddedSugars_g: '添加糖',
   Protein_g: '蛋白质',
   VitaminD_mcg: '维生素 D',
   Calcium_mg: '钙',
@@ -115,6 +116,7 @@ const FIELD_UNITS = {
   TotalCarbohydrate_g: 'g',
   DietaryFiber_g: 'g',
   TotalSugars_g: 'g',
+  AddedSugars_g: 'g',
   Protein_g: 'g',
   VitaminD_mcg: 'mcg',
   Calcium_mg: 'mg',
@@ -131,6 +133,7 @@ const CORE_NUTRIENTS = [
   'TotalCarbohydrate_g',
   'DietaryFiber_g',
   'TotalSugars_g',
+  'AddedSugars_g',
   'Protein_g',
 ];
 
@@ -145,6 +148,7 @@ const CORE_CHINA_KEYS = [
   'ChinaTotalCarbohydrate_g_100g',
   'ChinaDietaryFiber_g_100g',
   'ChinaTotalSugars_g_100g',
+  'ChinaAddedSugars_g_100g',
   'ChinaProtein_g_100g',
 ];
 
@@ -331,7 +335,15 @@ const FieldControl = React.memo(
           min={isNumField ? (fieldKey === 'Prop65Width_mm' ? 2 : 0) : suffixUnit ? 0 : undefined}
           max={fieldKey.endsWith('_mm') ? Math.max(dim.w, dim.h) : undefined}
           step={fieldKey.endsWith('_mm') ? '0.1' : suffixUnit === 'months' ? '1' : isNumField || suffixUnit ? 'any' : undefined}
-          placeholder={nutrient || CHINA_MAP[fieldKey] ? '0' : undefined}
+          placeholder={
+            nutrient || CHINA_MAP[fieldKey]
+              ? '0'
+              : fieldKey === 'ServingsPerContainer'
+              ? '如 1 或 4（标签自动加 About）'
+              : fieldKey === 'ServingSize'
+              ? '如 60g 或 2 oz'
+              : undefined
+          }
           suffix={unit && (inputType === 'number' || isNumField) ? <span className="kcg-input-unit">{unit}</span> : undefined}
           readOnly={isReadOnly}
           disabled={isDisabled}

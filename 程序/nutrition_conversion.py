@@ -5,12 +5,17 @@ from schema import CHINA_MAP, InputError, flag, number, fmt, round_nutrient
 
 def amount_and_unit(value, field):
     text=str(value or '').strip()
-    match=re.fullmatch(r'(\d+(?:\.\d+)?)\s*(g|克|ml|毫升)?',text,re.I)
+    pattern=r'(\d+(?:\.\d+)?)\s*(g|克|ml|毫升|oz)?' if field=='ServingSize' else r'(\d+(?:\.\d+)?)\s*(g|克|ml|毫升)?'
+    match=re.fullmatch(pattern,text,re.I)
     if not match and field=='ServingSize':
         match=re.search(r'[（(]\s*(\d+(?:\.\d+)?)\s*(g|克|ml|毫升)\s*[)）]',text,re.I)
+        if not match:
+            match=re.search(r'(\d+(?:\.\d+)?)\s*(g|克|ml|毫升|oz)\b',text,re.I)
     if not match or number(match[1],field)<=0:
         raise InputError(('净含量' if field=='NetWeight' else '每份大小')+'必须包含大于 0 的克数或毫升数，才能换算每100g/100mL数据；例如 60g、250mL 或 1 bottle (330mL)')
     unit_raw=(match[2] or '').lower()
+    if unit_raw=='oz':
+        return Decimal(match[1])*Decimal('28.3495'),'g'
     unit='mL' if unit_raw in ('ml','毫升') else 'g'
     return Decimal(match[1]),unit
 

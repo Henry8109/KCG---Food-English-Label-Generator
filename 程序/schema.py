@@ -24,8 +24,8 @@ NUTRIENTS = [
     ('Iron_mg','Iron','mg',18),
     ('Potassium_mg','Potassium','mg',4700),
 ]
-HIDDEN_FIELDS = {'AddedSugars_g','AddedSugars_g_DV','ChinaAddedSugars_g_100g'}
-ACTIVE_NUTRIENTS = [n for n in NUTRIENTS if n[0]!='AddedSugars_g']
+HIDDEN_FIELDS = set()
+ACTIVE_NUTRIENTS = list(NUTRIENTS)
 FLAGS = ['ChineseNameEnabled','AllergenEnabled','Prop65','IsDemo','ChinaNutritionEnabled']
 # Shared by the browser editor and dynamically generated Excel import templates.
 EDITOR_CHOICES = {
@@ -49,11 +49,11 @@ STYLE_KEYS = INFO + [n[0] for n in NUTRIENTS] + OVERRIDES + ['Contains','MayCont
 FONT_CHOICES = {'sans':'Arial / Helvetica','serif':'Times / 衬线字体','mono':'Courier / 等宽字体','chinese':'思源黑体',
                 'narrow':'Liberation Sans Narrow / 紧凑字体'}
 CHINA_MAP = {'ChinaEnergy_kJ_100g':'Calories', **{'China'+key+'_100g':key for key,_,_,_ in ACTIVE_NUTRIENTS if key!='Calories'}}
-CHINA_FIELDS = ['ChinaNutritionEnabled','ChinaServingBasis'] + list(CHINA_MAP) + ['ChinaAddedSugars_g_100g']
+CHINA_FIELDS = ['ChinaNutritionEnabled','ChinaServingBasis'] + list(CHINA_MAP)
 FIELDS = INFO + [n[0] for n in NUTRIENTS] + EXTRA + OVERRIDES + list(PLACEMENT_DEFAULTS) + DESIGN_FIELDS + CHINA_FIELDS + COMBO_FIELDS
 REQUIRED = ['SKU','ProductName','NetWeight','Ingredients','Manufacturer','Address',
             'ProductionDateText','ShelfLife','CountryOfOrigin','Storage',
-            'ServingsPerContainer','ServingSize'] + [n[0] for n in ACTIVE_NUTRIENTS]
+            'ServingsPerContainer','ServingSize'] + [n[0] for n in ACTIVE_NUTRIENTS if n[0]!='AddedSugars_g']
 ALLERGENS = ['Milk','Egg','Fish','Crustacean Shellfish','Tree Nuts','Peanuts','Wheat','Soy','Sesame']
 
 class InputError(ValueError): pass
@@ -73,6 +73,27 @@ def number(value, key):
         return n
     except (TypeError,ValueError):
         raise InputError(f'{key} 必须填写非负数值（单位见列名，不能留空）')
+
+def parse_servings_number(value):
+    """Extract a positive serving count from strings like '4', 'About 4', or '2.5'."""
+    text = str(value or '').strip()
+    match = re.fullmatch(r'(?:about\s+)?(\d+(?:\.\d+)?)', text, re.I)
+    if not match:
+        return None
+    n = float(match.group(1))
+    return n if math.isfinite(n) and n > 0 else None
+
+def servings_line_text(value):
+    """Format the FDA servings-per-container line with an 'About' prefix."""
+    text = str(value or '').strip()
+    if not text:
+        return ''
+    lower = text.lower()
+    if 'serving' in lower:
+        return text if lower.startswith('about') else f'About {text}'
+    num_str = re.sub(r'^about\s+', '', text, flags=re.I).strip()
+    noun = 'serving' if num_str == '1' else 'servings'
+    return f'About {num_str} {noun} per container'
 
 def normalize_text_styles(value):
     try:
@@ -125,7 +146,7 @@ def normalize_components(raw, parent=None):
             if d['ServingSize']=='':d['ServingSize']=d['NetWeight']
             elif re.fullmatch(r'\d+(?:\.\d+)?',str(d['ServingSize'])):d['ServingSize']=fmt(float(d['ServingSize']))+unit
             if d['ServingsPerContainer']=='':d['ServingsPerContainer']='1'
-            if number(d['ServingsPerContainer'],'ServingsPerContainer')<=0:raise InputError('每包装份数必须大于0')
+            if (parse_servings_number(d['ServingsPerContainer']) or 0)<=0:raise InputError('每包装份数必须大于0')
             d.update(convert_nutrition(d)['updates'])
             for key,_,_,_ in NUTRIENTS:d[key]=round_nutrient(number(0 if d[key]=='' else d[key],key),key)
             for key in OVERRIDES:

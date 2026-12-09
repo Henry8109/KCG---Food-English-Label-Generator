@@ -33,6 +33,7 @@ NUTRIENT_PATTERNS = [
     ('ChinaCholesterol_mg_100g', '胆固醇', re.compile(r'胆固醇|cholesterol', re.I), 'mg'),
     ('ChinaTotalCarbohydrate_g_100g', '碳水化合物', re.compile(r'(?:总)?碳水化合物|carbohydrate', re.I), 'g'),
     ('ChinaDietaryFiber_g_100g', '膳食纤维', re.compile(r'膳食纤维|[膳脂岩]?食纤[维缘]?|dietary\s*fiber', re.I), 'g'),
+    ('ChinaAddedSugars_g_100g', '添加糖', re.compile(r'添加糖|added\s*sugars?', re.I), 'g'),
     ('ChinaTotalSugars_g_100g', '糖', re.compile(r'(?:总)?糖|sugars?', re.I), 'g'),
     ('ChinaSodium_mg_100g', '钠', re.compile(r'钠|sodium', re.I), 'mg'),
     ('ChinaCalcium_mg_100g', '钙', re.compile(r'钙|calcium', re.I), 'mg'),

@@ -34,6 +34,7 @@ export const NUTRIENT_LABELS = {
   TotalCarbohydrate_g: '总碳水化合物（克）',
   DietaryFiber_g: '膳食纤维（克）',
   TotalSugars_g: '总糖（克）',
+  AddedSugars_g: '添加糖（克）',
   Protein_g: '蛋白质（克）',
   VitaminD_mcg: '维生素D（微克）',
   Calcium_mg: '钙（毫克）',
